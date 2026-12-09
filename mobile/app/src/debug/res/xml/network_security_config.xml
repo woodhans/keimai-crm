@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  仅 debug 构建生效：本地联调要连 http://127.0.0.1:8443 / http://10.0.2.2:8443，
+  release 构建仍使用 src/main 下的严格配置（全局禁明文、仅信任系统 CA）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

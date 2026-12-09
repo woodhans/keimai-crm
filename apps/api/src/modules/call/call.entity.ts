@@ -1,0 +1,126 @@
+/** callToken 台账与 call_session 实体；列集合逐字取自 V2.1__create_increment_tables.sql。 */
+
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm';
+import {
+  CALL_TOKEN_STATUS,
+  QUEUE_TYPE,
+  REVIEW_STATUS,
+  type CallTokenStatus,
+  type Confidence,
+  type QueueType,
+  type ReviewStatus,
+  type ThresholdLevel,
+} from '@keimai/shared';
+
+@Entity('call_token_ledger')
+export class CallTokenLedgerEntity {
+  @PrimaryGeneratedColumn({ type: 'bigint' }) id!: number;
+
+  @Column({ type: 'varchar', length: 64, name: 'call_token' })
+  @Index('uk_token')
+  callToken!: string;
+
+  @Column({ type: 'bigint', name: 'sales_id' }) @Index('idx_sales_issued') salesId!: number;
+  @Column({ type: 'bigint', name: 'customer_id' }) @Index('idx_customer') customerId!: number;
+  @Column({ type: 'char', length: 64, name: 'phone_hash' }) phoneHash!: string;
+  @Column({ type: 'varchar', length: 64, name: 'sales_name_snapshot' }) salesNameSnapshot!: string;
+  @Column({ type: 'int', name: 'threshold_snapshot_sec' }) thresholdSnapshotSec!: number;
+  @Column({ type: 'varchar', length: 4, name: 'threshold_level' }) thresholdLevel!: ThresholdLevel;
+  @Column({ type: 'bigint', nullable: true, name: 'threshold_config_id' })
+  thresholdConfigId!: number | null;
+  @Column({ type: 'datetime', precision: 3, name: 'issued_at' }) issuedAt!: Date;
+  @Column({ type: 'datetime', precision: 3, name: 'active_expires_at' }) activeExpiresAt!: Date;
+  @Column({ type: 'datetime', precision: 3, name: 'snapshot_retain_until' })
+  @Index('idx_retain')
+  snapshotRetainUntil!: Date;
+  @Column({ type: 'varchar', length: 16, default: CALL_TOKEN_STATUS.ISSUED })
+  status!: CallTokenStatus;
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'used_at' }) usedAt!: Date | null;
+  @Column({ type: 'varchar', length: 16, nullable: true, name: 'app_version' })
+  appVersion!: string | null;
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'device_id' }) deviceId!:
+    string | null;
+  @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' }) createdAt!: Date;
+  @UpdateDateColumn({ type: 'datetime', precision: 3, name: 'updated_at' }) updatedAt!: Date;
+}
+
+@Entity('call_session')
+export class CallSessionEntity {
+  @PrimaryGeneratedColumn({ type: 'bigint' }) id!: number;
+
+  @Column({ type: 'varchar', length: 64, name: 'call_token' })
+  @Index('uk_token')
+  callToken!: string;
+
+  @Column({ type: 'bigint', nullable: true, name: 'customer_id' })
+  @Index('idx_customer')
+  customerId!: number | null;
+
+  @Column({ type: 'bigint', name: 'sales_id' }) @Index('idx_sales_month_valid') salesId!: number;
+  @Column({ type: 'char', length: 64, name: 'phone_hash' }) phoneHash!: string;
+  @Column({ type: 'varchar', length: 12 }) direction!: string;
+  @Column({ type: 'datetime', precision: 3, name: 'dial_at' })
+  @Index('idx_sales_date')
+  dialAt!: Date;
+  @Column({ type: 'bigint', name: 'call_date_ms' }) callDateMs!: number;
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'answer_at' })
+  answerAt!: Date | null;
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'end_at' }) endAt!: Date | null;
+  @Column({ type: 'int', default: 0, name: 'duration_sec' }) durationSec!: number;
+
+  @Column({ type: 'tinyint', default: 0, name: 'is_valid' })
+  @Index('idx_sales_month_valid')
+  isValid!: number;
+
+  @Column({ type: 'int', name: 'threshold_snapshot_sec' }) thresholdSnapshotSec!: number;
+  @Column({ type: 'varchar', length: 4, name: 'threshold_level' }) thresholdLevel!: ThresholdLevel;
+  @Column({ type: 'datetime', precision: 3, name: 'threshold_issued_at' }) thresholdIssuedAt!: Date;
+
+  @Column({ type: 'char', length: 7, name: 'belong_month' })
+  @Index('idx_sales_month_valid')
+  belongMonth!: string;
+
+  @Column({ type: 'varchar', length: 32, nullable: true, name: 'reason_code' }) reasonCode!:
+    string | null;
+
+  // name 必须显式映射：TypeORM 默认用属性名（驼峰 queueType）作列名，
+  // 而建表脚本的列是下划线 queue_type —— 不映射会报 Unknown column 's.queueType'。
+  @Column({ type: 'varchar', length: 20, name: 'queue_type', default: QUEUE_TYPE.NORMAL })
+  queueType!: QueueType;
+  @Column({ type: 'varchar', length: 24, name: 'data_source' }) dataSource!: string;
+  @Column({ type: 'varchar', length: 8 }) confidence!: Confidence;
+  // 同上：显式映射到建表列 review_status。
+  @Column({ type: 'varchar', length: 16, name: 'review_status', default: REVIEW_STATUS.NONE })
+  reviewStatus!: ReviewStatus;
+  @Column({ type: 'bigint', nullable: true, name: 'reviewed_by' }) reviewedBy!: number | null;
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'reviewed_at' })
+  reviewedAt!: Date | null;
+
+  @Column({ type: 'tinyint', default: 0, name: 'is_counted_performance' })
+  @Index('idx_month_valid')
+  isCountedPerformance!: number;
+
+  @Column({ type: 'tinyint', default: 1, name: 'ownership_valid' }) ownershipValid!: number;
+  @Column({ type: 'varchar', length: 128, nullable: true, name: 'phone_account_component' })
+  phoneAccountComponent!: string | null;
+
+  @Column({ type: 'char', length: 64, name: 'dedup_key' })
+  @Index('uk_dedup')
+  dedupKey!: string;
+
+  @Column({ type: 'char', length: 64, name: 'checksum' }) checksum!: string;
+  @Column({ type: 'datetime', precision: 3, name: 'reported_at' }) reportedAt!: Date;
+  @Column({ type: 'varchar', length: 16, nullable: true, name: 'app_version' }) appVersion!:
+    string | null;
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'device_id' }) deviceId!:
+    string | null;
+  @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' }) createdAt!: Date;
+  @UpdateDateColumn({ type: 'datetime', precision: 3, name: 'updated_at' }) updatedAt!: Date;
+}

@@ -1,0 +1,23 @@
+# 构建上下文裁剪：只保留镜像构建真正需要的源码与配置。
+# 注意：.env 绝不进入镜像，运行时密钥一律由 compose environment 注入。
+node_modules
+**/node_modules
+.turbo
+**/.turbo
+dist
+**/dist
+coverage
+**/coverage
+.env
+.env.*
+!.env.example
+.git
+.gitlab-ci.yml
+.workbuddy
+tests
+docs
+distribution
+mobile
+deploy
+*.log
+*.zip

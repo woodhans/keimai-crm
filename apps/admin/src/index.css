@@ -1,0 +1,11 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Tailwind preflight is disabled in tailwind.config.js to protect Antd 5 styles. */
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}

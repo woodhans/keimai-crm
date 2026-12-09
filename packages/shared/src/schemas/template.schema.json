@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://keimai.internal/schemas/template.schema.json",
+  "title": "CreateTemplateRequest",
+  "description": "Contract for template create/update. All reads and writes locate templates by id; type is only a classification dimension. The four V1.0 variables are defined in variables.constant.ts. Attachments never participate in variable substitution.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "type", "scope", "partitionKey", "content", "clientRequestId"],
+  "properties": {
+    "title": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "type": { "type": "string", "enum": ["VERIFY", "INTRO", "INTENT"] },
+    "scope": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+    "partitionKey": {
+      "type": "string",
+      "enum": ["GLOBAL", "DEPT"],
+      "description": "Only GLOBAL is enabled in this iteration; DEPT is rejected with 42212"
+    },
+    "content": { "type": "string", "minLength": 1 },
+    "relationReasonCode": {
+      "type": ["string", "null"],
+      "maxLength": 32,
+      "description": "Reserved, always null in this iteration"
+    },
+    "relationTagIds": {
+      "type": ["array", "null"],
+      "items": { "type": "integer", "minimum": 1 },
+      "maxItems": 64,
+      "description": "Reserved, always null in this iteration"
+    },
+    "clientRequestId": { "type": "string", "minLength": 1, "maxLength": 64 }
+  },
+  "x-kotlin-package": "com.keimai.crm.generated",
+  "x-kotlin-class": "CreateTemplateRequest",
+  "x-template-events": ["template.changed", "template.ownership_transferred"]
+}

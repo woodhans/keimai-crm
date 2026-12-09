@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>客户管理系统产品原型</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: "微软雅黑", sans-serif; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+        .tabs { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 1px solid #eee; }
+        .tab { padding: 12px 24px; cursor: pointer; border-radius: 6px 6px 0 0; background: #f5f5f5; }
+        .tab.active { background: #1677ff; color: #fff; }
+        .page { display: none; }
+        .page.active { display: block; }
+        .login-box { width: 400px; margin: 100px auto; padding: 40px; border: 1px solid #eee; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); }
+        .login-title { text-align: center; font-size: 22px; margin-bottom: 30px; color: #333; }
+        .form-item { margin-bottom: 20px; }
+        .form-item label { display: block; margin-bottom: 8px; color: #666; }
+        .form-item input { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 4px; }
+        .btn { width: 100%; padding: 12px; background: #1677ff; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-size: 16px; }
+        .admin-layout { display: flex; height: 700px; border: 1px solid #eee; }
+        .admin-sidebar { width: 200px; background: #001529; color: #fff; padding: 20px 0; }
+        .sidebar-menu li { list-style: none; padding: 12px 24px; cursor: pointer; }
+        .sidebar-menu li.active { background: #1677ff; }
+        .admin-main { flex: 1; padding: 20px; background: #f0f2f5; overflow-y: auto; }
+        .page-title { font-size: 20px; margin-bottom: 20px; }
+        .toolbar { display: flex; gap: 10px; margin-bottom: 20px; }
+        .btn-small { padding: 8px 16px; background: #1677ff; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+        .btn-success { background: #52c41a; }
+        .table { width: 100%; border-collapse: collapse; background: #fff; }
+        .table th, .table td { padding: 12px; border: 1px solid #eee; text-align: left; }
+        .table th { background: #fafafa; }
+        .tag { padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+        .tag-pending { background: #fff7cc; color: #d48806; }
+        .tag-verifying { background: #e6f7ff; color: #1890ff; }
+        .tag-passed { background: #f6ffed; color: #52c41a; }
+        .phone-frame { width: 375px; height: 667px; margin: 0 auto; border: 8px solid #333; border-radius: 32px; overflow: hidden; background: #fff; position: relative; }
+        .phone-status-bar { height: 44px; background: #1677ff; color: #fff; display: flex; align-items: center; padding: 0 16px; }
+        .phone-content { padding: 16px; height: calc(100% - 44px); overflow-y: auto; }
+        .customer-item { padding: 16px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center; }
+        .float-window { position: absolute; right: 10px; top: 100px; width: 120px; background: #fff; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.2); padding: 10px; font-size: 12px; }
+        .copy-btn { display: block; width: 100%; margin: 6px 0; padding: 4px; background: #f5f5f5; border: none; border-radius: 4px; cursor: pointer; font-size: 11px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1 style="text-align: center; margin-bottom: 30px;">客户管理系统产品原型演示</h1>
+        <div class="tabs">
+            <div class="tab active" onclick="switchTab(0)">管理员登录页</div>
+            <div class="tab" onclick="switchTab(1)">管理后台-客户资料页</div>
+            <div class="tab" onclick="switchTab(2)">管理后台-状态统计页</div>
+            <div class="tab" onclick="switchTab(3)">APP端-客户列表页</div>
+            <div class="tab" onclick="switchTab(4)">APP端-悬浮窗口演示</div>
+        </div>
+
+        <!-- 管理员登录页 -->
+        <div class="page active">
+            <div class="login-box">
+                <div class="login-title">客户管理系统 - 管理员登录</div>
+                <div class="form-item">
+                    <label>账号</label>
+                    <input type="text" placeholder="请输入管理员账号">
+                </div>
+                <div class="form-item">
+                    <label>密码</label>
+                    <input type="password" placeholder="请输入登录密码">
+                </div>
+                <button class="btn">登录系统</button>
+            </div>
+        </div>
+
+        <!-- 管理后台-客户资料页 -->
+        <div class="page">
+            <div class="admin-layout">
+                <div class="admin-sidebar">
+                    <ul class="sidebar-menu">
+                        <li>首页概览</li>
+                        <li class="active">客户资料管理</li>
+                        <li>任务分配管理</li>
+                        <li>添加状态统计</li>
+                        <li>系统账号管理</li>
+                    </ul>
+                </div>
+                <div class="admin-main">
+                    <div class="page-title">客户资料列表</div>
+                    <div class="toolbar">
+                        <button class="btn-small">新增客户</button>
+                        <button class="btn-small btn-success">Excel批量导入</button>
+                        <button class="btn-small">批量分配任务</button>
+                    </div>
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>客户姓名</th>
+                                <th>手机号</th>
+                                <th>备注</th>
+                                <th>所属业务员</th>
+                                <th>添加状态</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>张三</td>
+                                <td>138&zwnj;****&zwnj;1234</td>
+                                <td>意向客户</td>
+                                <td>业务员A</td>
+                                <td><span class="tag tag-pending">待联系</span></td>
+                                <td>编辑/分配</td>
+                            </tr>
+                            <tr>
+                                <td>李四</td>
+                                <td>139&zwnj;****&zwnj;5678</td>
+                                <td>高意向客户</td>
+                                <td>业务员B</td>
+                                <td><span class="tag tag-verifying">待验证</span></td>
+                                <td>查看详情</td>
+                            </tr>
+                            <tr>
+                                <td>王五</td>
+                                <td>137&zwnj;****&zwnj;9012</td>
+                                <td>已合作客户</td>
+                                <td>业务员A</td>
+                                <td><span class="tag tag-passed">已通过</span></td>
+                                <td>查看详情</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- 管理后台-状态统计页 -->
+        <div class="page">
+            <div class="admin-layout">
+                <div class="admin-sidebar">
+                    <ul class="sidebar-menu">
+                        <li>首页概览</li>
+                        <li>客户资料管理</li>
+                        <li>任务分配管理</li>
+                        <li class="active">添加状态统计</li>
+                        <li>系统账号管理</li>
+                    </ul>
+                </div>
+                <div class="admin-main">
+                    <div class="page-title">添加状态总览</div>
+                    <div style="display: flex; gap: 20px; margin-bottom: 20px;">
+                        <div style="flex:1; padding: 20px; background: #fff; border-radius: 8px;">
+                            <h3>待联系客户</h3>
+                            <p style="font-size: 32px; color: #d48806; margin-top: 10px;">128</p>
+                        </div>
+                        <div style="flex:1; padding: 20px; background: #fff; border-radius: 8px;">
+                            <h3>待验证客户</h3>
+                            <p style="font-size: 32px; color: #1890ff; margin-top: 10px;">56</p>
+                        </div>
+                        <div style="flex:1; padding: 20px; background: #fff; border-radius: 8px;">
+                            <h3>已通过客户</h3>
+                            <p style="font-size: 32px; color: #52c41a; margin-top: 10px;">213</p>
+                        </div>
+                    </div>
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>客户姓名</th>
+                                <th>手机号</th>
+                                <th>业务员</th>
+                                <th>状态</th>
+                                <th>更新时间</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>李四</td>
+                                <td>139&zwnj;****&zwnj;5678</td>
+                                <td>业务员B</td>
+                                <td><span class="tag tag-verifying">待验证</span></td>
+                                <td>2026-08-19 15:30</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- APP端-客户列表页 -->
+        <div class="page">
+            <div class="phone-frame">
+                <div class="phone-status-bar">我的客户列表</div>
+                <div class="phone-content">
+                    <div style="display: flex; gap: 10px; margin-bottom: 16px;">
+                        <button class="btn-small" style="flex:1;">待添加</button>
+                        <button class="btn-small" style="flex:1; background: #f5f5f5; color: #333;">待验证</button>
+                        <button class="btn-small" style="flex:1; background: #f5f5f5; color: #333;">已通过</button>
+                    </div>
+                    <div class="customer-item">
+                        <div>
+                            <div style="font-weight: bold;">张三</div>
+                            <div style="font-size: 14px; color: #666;">138&zwnj;****&zwnj;1234 | 意向客户</div>
+                        </div>
+                        <button class="btn-small">添加微信</button>
+                    </div>
+                    <div class="customer-item">
+                        <div>
+                            <div style="font-weight: bold;">赵六</div>
+                            <div style="font-size: 14px; color: #666;">136&zwnj;****&zwnj;7890 | 高意向客户</div>
+                        </div>
+                        <button class="btn-small">添加微信</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- APP端-悬浮窗口演示 -->
+        <div class="page">
+            <div class="phone-frame">
+                <div class="phone-status-bar">微信添加中</div>
+                <div class="phone-content" style="background: #eaeaea;">
+                    <div style="text-align: center; margin-top: 100px; color: #999;">微信添加联系人界面</div>
+                </div>
+                <div class="float-window">
+                    <div style="font-weight: bold; margin-bottom: 8px;">张三</div>
+                    <button class="copy-btn">复制姓名</button>
+                    <button class="copy-btn">复制手机号</button>
+                    <button class="copy-btn">复制备注</button>
+                    <button class="copy-btn">复制验证语</button>
+                    <button class="copy-btn" style="background: #1677ff; color: #fff;">返回APP</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function switchTab(index) {
+            const tabs = document.querySelectorAll('.tab');
+            const pages = document.querySelectorAll('.page');
+            tabs.forEach((tab, i) => {
+                tab.classList.toggle('active', i === index);
+            });
+            pages.forEach((page, i) => {
+                page.classList.toggle('active', i === index);
+            });
+        }
+    </script>
+</body>
+</html>

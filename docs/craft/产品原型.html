@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CRM客户管理系统 - 产品原型</title>
+    <style>
+        /* ========== 全局重置 & 基础 ========== */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: #f0f2f5;
+            color: #333;
+            padding: 40px 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        .page-title {
+            font-size: 28px;
+            font-weight: 700;
+            color: #1a1a2e;
+            margin-bottom: 8px;
+        }
+        .page-subtitle {
+            font-size: 15px;
+            color: #888;
+            margin-bottom: 30px;
+            border-bottom: 2px solid #e8ecf1;
+            padding-bottom: 16px;
+        }
+        .section-title {
+            font-size: 20px;
+            font-weight: 600;
+            color: #1a1a2e;
+            margin: 40px 0 20px 0;
+            padding-left: 14px;
+            border-left: 4px solid #4f6ef7;
+        }
+
+        /* ========== 双栏布局 ========== */
+        .platform-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+        }
+        @media (max-width: 1100px) {
+            .platform-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .platform-card {
+            background: #fff;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+            overflow: hidden;
+            border: 1px solid #eef1f5;
+        }
+        .platform-header {
+            padding: 18px 24px;
+            background: #f8f9fc;
+            border-bottom: 1px solid #eef1f5;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .platform-header h3 {
+            font-size: 17px;
+            font-weight: 600;
+            color: #1a1a2e;
+        }
+        .platform-header .badge {
+            font-size: 12px;
+            padding: 4px 14px;
+            border-radius: 20px;
+            background: #4f6ef7;
+            color: #fff;
+            font-weight: 500;
+        }
+        .platform-body {
+            padding: 20px 24px 28px;
+        }
+
+        /* ========== 管理后台原型 ========== */
+        /* 后台布局模拟 */
+        .admin-layout {
+            display: flex;
+            min-height: 480px;
+            border-radius: 10px;
+            overflow: hidden;
+            border: 1px solid #e8ecf1;
+            background: #fff;
+        }
+        .admin-sidebar {
+            width: 180px;
+            background: #1a1a2e;
+            padding: 16px 0;
+            flex-shrink: 0;
+        }
+        .admin-sidebar .logo {
+            color: #fff;
+            font-size: 15px;
+            font-weight: 700;
+            padding: 0 18px 20px 18px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            margin-bottom: 12px;
+        }
+        .admin-sidebar .logo span {
+            color: #4f6ef7;
+        }
+        .admin-sidebar .menu-item {
+            padding: 10px 18px;
+            color: rgba(255, 255, 255, 0.6);
+            font-size: 13px;
+            cursor: default;
+            transition: 0.2s;
+            border-left: 3px solid transparent;
+        }
+        .admin-sidebar .menu-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+            color: #fff;
+        }
+        .admin-sidebar .menu-item.active {
+            color: #fff;
+            background: rgba(79, 110, 247, 0.15);
+            border-left-color: #4f6ef7;
+        }
+        .admin-sidebar .menu-item .icon {
+            margin-right: 10px;
+        }
+
+        .admin-content {
+            flex: 1;
+            padding: 18px 22px;
+            background: #f8f9fc;
+        }
+        .admin-toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .admin-toolbar .left {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .admin-toolbar .right {
+            display: flex;
+            gap: 10px;
+        }
+        .btn {
+            padding: 7px 18px;
+            border: none;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: default;
+            transition: 0.2s;
+            background: #fff;
+            border: 1px solid #d0d7e2;
+            color: #333;
+        }
+        .btn-primary {
+            background: #4f6ef7;
+            border-color: #4f6ef7;
+            color: #fff;
+        }
+        .btn-primary:hover {
+            background: #3a5de5;
+        }
+        .btn-success {
+            background: #34c759;
+            border-color: #34c759;
+            color: #fff;
+        }
+        .btn-warning {
+            background: #ff9500;
+            border-color: #ff9500;
+            color: #fff;
+        }
+        .btn-sm {
+            padding: 4px 12px;
+            font-size: 12px;
+        }
+        .btn-outline {
+            background: transparent;
+            border: 1px solid #d0d7e2;
+        }
+
+        .stats-row {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+        .stat-card {
+            background: #fff;
+            border-radius: 8px;
+            padding: 14px 16px;
+            border: 1px solid #e8ecf1;
+            text-align: center;
+        }
+        .stat-card .num {
+            font-size: 24px;
+            font-weight: 700;
+            color: #1a1a2e;
+        }
+        .stat-card .label {
+            font-size: 12px;
+            color: #888;
+            margin-top: 2px;
+        }
+        .stat-card.blue .num {
+            color: #4f6ef7;
+        }
+        .stat-card.green .num {
+            color: #34c759;
+        }
+        .stat-card.orange .num {
+            color: #ff9500;
+        }
+        .stat-card.red .num {
+            color: #ff3b30;
+        }
+
+        .table-wrap {
+            background: #fff;
+            border-radius: 8px;
+            border: 1px solid #e8ecf1;
+            overflow: hidden;
+        }
+        .table-wrap table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+        .table-wrap th {
+            background: #f8f9fc;
+            text-align: left;
+            padding: 10px 14px;
+            font-weight: 600;
+            color: #555;
+            border-bottom: 1px solid #e8ecf1;
+        }
+        .table-wrap td {
+            padding: 10px 14px;
+            border-bottom: 1px solid #f0f2f5;
+            color: #444;
+        }
+        .table-wrap tr:last-child td {
+            border-bottom: none;
+        }
+
+        .status-tag {
+            display: inline-block;
+            padding: 2px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        .status-tag.pending {
+            background: #fff3e0;
+            color: #e67e22;
+        }
+        .status-tag.done {
+            background: #e8f8ed;
+            color: #27ae60;
+        }
+        .status-tag.fail {
+            background: #fde8e8;
+            color: #e74c3c;
+        }
+        .status-tag.waiting {
+            background: #e3ecfa;
+            color: #2d7dd2;
+        }
+
+        /* ========== APP 原型 ========== */
+        .phone-mock {
+            max-width: 340px;
+            margin: 0 auto;
+            border-radius: 28px;
+            background: #1a1a2e;
+            padding: 12px;
+            box-shadow: 0 12px 50px rgba(0, 0, 0, 0.15);
+        }
+        .phone-screen {
+            background: #f8f9fc;
+            border-radius: 20px;
+            overflow: hidden;
+            min-height: 580px;
+        }
+        .phone-status {
+            padding: 10px 16px 6px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            color: #888;
+            background: #fff;
+        }
+        .phone-nav {
+            background: #fff;
+            padding: 10px 16px;
+            border-bottom: 1px solid #eef1f5;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .phone-nav .title {
+            font-weight: 600;
+            font-size: 16px;
+            color: #1a1a2e;
+        }
+        .phone-nav .action {
+            color: #4f6ef7;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: default;
+        }
+
+        .phone-body {
+            padding: 14px 16px 20px;
+            min-height: 460px;
+        }
+
+        /* APP 统计条 */
+        .app-stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+        .app-stats .s-item {
+            background: #fff;
+            border-radius: 10px;
+            padding: 10px 8px;
+            text-align: center;
+            border: 1px solid #eef1f5;
+        }
+        .app-stats .s-item .num {
+            font-size: 20px;
+            font-weight: 700;
+            color: #1a1a2e;
+        }
+        .app-stats .s-item .lbl {
+            font-size: 11px;
+            color: #999;
+        }
+        .app-stats .s-item.blue .num {
+            color: #4f6ef7;
+        }
+        .app-stats .s-item.green .num {
+            color: #34c759;
+        }
+        .app-stats .s-item.orange .num {
+            color: #ff9500;
+        }
+
+        /* APP 筛选 */
+        .app-filter {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 14px;
+            flex-wrap: wrap;
+        }
+        .app-filter .filter-tab {
+            padding: 4px 16px;
+            border-radius: 16px;
+            font-size: 13px;
+            background: #fff;
+            border: 1px solid #d0d7e2;
+            color: #666;
+            cursor: default;
+        }
+        .app-filter .filter-tab.active {
+            background: #4f6ef7;
+            color: #fff;
+            border-color: #4f6ef7;
+        }
+
+        /* APP 客户卡片 */
+        .app-client-card {
+            background: #fff;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 10px;
+            border: 1px solid #eef1f5;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .app-client-card .info .name {
+            font-weight: 600;
+            font-size: 15px;
+            color: #1a1a2e;
+        }
+        .app-client-card .info .phone {
+            font-size: 13px;
+            color: #888;
+            margin-top: 2px;
+        }
+        .app-client-card .info .status-tag {
+            margin-top: 4px;
+        }
+        .app-client-card .action-btn {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background: #4f6ef7;
+            color: #fff;
+            border: none;
+            font-size: 20px;
+            cursor: default;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .app-client-card .action-btn.green {
+            background: #34c759;
+        }
+
+        /* 悬浮小窗口 */
+        .float-window {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 200px;
+            background: #1a1a2e;
+            border-radius: 16px;
+            padding: 14px 16px;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+            color: #fff;
+            z-index: 10;
+            cursor: default;
+        }
+        .float-window .fw-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 13px;
+            font-weight: 500;
+            margin-bottom: 8px;
+        }
+        .float-window .fw-header .close {
+            color: rgba(255, 255, 255, 0.5);
+            cursor: default;
+            font-size: 16px;
+        }
+        .float-window .fw-name {
+            font-size: 15px;
+            font-weight: 600;
+            margin-bottom: 2px;
+        }
+        .float-window .fw-phone {
+            font-size: 13px;
+            color: rgba(255, 255, 255, 0.6);
+            margin-bottom: 10px;
+        }
+        .float-window .fw-btns {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .float-window .fw-btns .fbtn {
+            padding: 4px 12px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.08);
+            color: #fff;
+            font-size: 11px;
+            cursor: default;
+            transition: 0.2s;
+        }
+        .float-window .fw-btns .fbtn:hover {
+            background: rgba(255, 255, 255, 0.18);
+        }
+        .float-window .fw-btns .fbtn.primary {
+            background: #4f6ef7;
+            border-color: #4f6ef7;
+        }
+
+        .phone-screen {
+            position: relative;
+        }
+
+        /* 底部导航 */
+        .phone-bottom-nav {
+            display: flex;
+            justify-content: space-around;
+            padding: 8px 0 4px;
+            border-top: 1px solid #eef1f5;
+            background: #fff;
+            border-radius: 0 0 20px 20px;
+        }
+        .phone-bottom-nav .bnav {
+            text-align: center;
+            font-size: 11px;
+            color: #999;
+            cursor: default;
+            padding: 4px 12px;
+        }
+        .phone-bottom-nav .bnav.active {
+            color: #4f6ef7;
+        }
+        .phone-bottom-nav .bnav .icon {
+            font-size: 20px;
+            display: block;
+        }
+
+        /* ========== 响应式 ========== */
+        @media (max-width: 700px) {
+            .admin-sidebar {
+                width: 140px;
+            }
+            .stats-row {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            .admin-toolbar .left,
+            .admin-toolbar .right {
+                width: 100%;
+            }
+            .admin-toolbar .right {
+                justify-content: flex-start;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+
+        <h1 class="page-title">📋 CRM 客户管理系统 — 产品设计原型</h1>
+        <p class="page-subtitle">版本 V1.0 ｜ 涵盖管理后台（PC端）+ 移动APP端 ｜ 双角色：管理员 / 业务员</p>
+
+        <!-- ============================================================ -->
+        <!-- 平台双栏 -->
+        <!-- ============================================================ -->
+        <div class="platform-grid">
+
+            <!-- ==================== 左栏：管理后台 ==================== -->
+            <div class="platform-card">
+                <div class="platform-header">
+                    <h3>🖥️ 管理后台（PC端）</h3>
+                    <span class="badge">管理员 / 业务员</span>
+                </div>
+                <div class="platform-body">
+                    <div class="admin-layout">
+                        <!-- 侧边栏 -->
+                        <div class="admin-sidebar">
+                            <div class="logo">CRM<span>系统</span></div>
+                            <div class="menu-item active"><span class="icon">📊</span> 仪表盘</div>
+                            <div class="menu-item"><span class="icon">👤</span> 客户管理</div>
+                            <div class="menu-item"><span class="icon">📋</span> 任务分配</div>
+                            <div class="menu-item"><span class="icon">📈</span> 状态追踪</div>
+                            <div class="menu-item"><span class="icon">⚙️</span> 系统管理</div>
+                            <div class="menu-item" style="margin-top:20px;border-top:1px solid rgba(255,255,255,0.06);padding-top:14px;">
+                                <span class="icon">👤</span> 张管理员
+                            </div>
+                        </div>
+                        <!-- 主内容 -->
+                        <div class="admin-content">
+                            <!-- 统计卡片 -->
+                            <div class="stats-row">
+                                <div class="stat-card blue"><div class="num">1,284</div><div class="label">总客户数</div></div>
+                                <div class="stat-card orange"><div class="num">36</div><div class="label">待分配</div></div>
+                                <div class="stat-card blue"><div class="num">142</div><div class="label">待验证</div></div>
+                                <div class="stat-card green"><div class="num">1,052</div><div class="label">已验证通过</div></div>
+                            </div>
+                            <!-- 工具栏 -->
+                            <div class="admin-toolbar">
+                                <div class="left">
+                                    <span class="btn btn-primary">+ 导入客户</span>
+                                    <span class="btn">📤 导出</span>
+                                    <span class="btn">🔍 筛选</span>
+                                </div>
+                                <div class="right">
+                                    <span class="btn btn-sm btn-success">分配任务</span>
+                                    <span class="btn btn-sm">批量操作</span>
+                                </div>
+                            </div>
+                            <!-- 表格 -->
+                            <div class="table-wrap">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th style="width:30px;"><input type="checkbox"></th>
+                                            <th>姓名</th>
+                                            <th>手机号</th>
+                                            <th>业务员</th>
+                                            <th>状态</th>
+                                            <th>操作</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td><input type="checkbox"></td>
+                                            <td><strong>王建国</strong></td>
+                                            <td>138****2210</td>
+                                            <td>张伟</td>
+                                            <td><span class="status-tag done">已验证通过</span></td>
+                                            <td><span class="btn btn-sm btn-outline">查看</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td><input type="checkbox"></td>
+                                            <td><strong>李芳</strong></td>
+                                            <td>159****4503</td>
+                                            <td>—</td>
+                                            <td><span class="status-tag waiting">待分配</span></td>
+                                            <td><span class="btn btn-sm btn-primary">分配</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td><input type="checkbox"></td>
+                                            <td><strong>赵敏</strong></td>
+                                            <td>177****8921</td>
+                                            <td>李娜</td>
+                                            <td><span class="status-tag pending">待验证</span></td>
+                                            <td><span class="btn btn-sm btn-outline">查看</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td><input type="checkbox"></td>
+                                            <td><strong>陈晨</strong></td>
+                                            <td>136****6734</td>
+                                            <td>王磊</td>
+                                            <td><span class="status-tag fail">验证未通过</span></td>
+                                            <td><span class="btn btn-sm btn-outline">查看</span></td>
+                                        </tr>
+                                        <tr>
+                                            <td><input type="checkbox"></td>
+                                            <td><strong>刘洋</strong></td>
+                                            <td>185****3321</td>
+                                            <td>张伟</td>
+                                            <td><span class="status-tag done">已验证通过</span></td>
+                                            <td><span class="btn btn-sm btn-outline">查看</span></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div style="margin-top:12px;font-size:13px;color:#999;text-align:right;">共 1,284 条记录，第 1/26 页</div>
+                        </div>
+                    </div>
+                    <!-- 角色切换提示 -->
+                    <div style="margin-top:14px;display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:#666;background:#f8f9fc;padding:10px 14px;border-radius:8px;">
+                        <span>👤 <strong>管理员视图</strong> — 全公司数据可见 · 可导入/分配/查看全部</span>
+                        <span style="color:#ccc;">|</span>
+                        <span>👤 业务员视图 — 仅可见本人分配客户 · 可标记状态</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ==================== 右栏：移动APP ==================== -->
+            <div class="platform-card">
+                <div class="platform-header">
+                    <h3>📱 移动APP端</h3>
+                    <span class="badge">业务员</span>
+                </div>
+                <div class="platform-body">
+                    <div class="phone-mock">
+                        <div class="phone-screen">
+                            <!-- 状态栏 -->
+                            <div class="phone-status">
+                                <span>09:41</span>
+                                <span>📶 🔋 100%</span>
+                            </div>
+                            <!-- 导航 -->
+                            <div class="phone-nav">
+                                <span style="font-size:18px;cursor:default;">←</span>
+                                <span class="title">我的客户</span>
+                                <span class="action">🔍</span>
+                            </div>
+                            <!-- 主体 -->
+                            <div class="phone-body" style="position:relative;">
+                                <!-- 统计 -->
+                                <div class="app-stats">
+                                    <div class="s-item blue"><div class="num">142</div><div class="lbl">总客户</div></div>
+                                    <div class="s-item orange"><div class="num">38</div><div class="lbl">待验证</div></div>
+                                    <div class="s-item green"><div class="num">96</div><div class="lbl">已验证</div></div>
+                                </div>
+                                <!-- 筛选 -->
+                                <div class="app-filter">
+                                    <span class="filter-tab active">全部</span>
+                                    <span class="filter-tab">待验证</span>
+                                    <span class="filter-tab">已验证</span>
+                                    <span class="filter-tab">未通过</span>
+                                </div>
+                                <!-- 客户列表 -->
+                                <div class="app-client-card">
+                                    <div class="info">
+                                        <div class="name">王建国</div>
+                                        <div class="phone">138****2210</div>
+                                        <span class="status-tag done">已验证通过</span>
+                                    </div>
+                                    <div class="action-btn green">✓</div>
+                                </div>
+                                <div class="app-client-card">
+                                    <div class="info">
+                                        <div class="name">赵敏</div>
+                                        <div class="phone">177****8921</div>
+                                        <span class="status-tag pending">待验证</span>
+                                    </div>
+                                    <div class="action-btn">+</div>
+                                </div>
+                                <div class="app-client-card">
+                                    <div class="info">
+                                        <div class="name">陈晨</div>
+                                        <div class="phone">136****6734</div>
+                                        <span class="status-tag fail">验证未通过</span>
+                                    </div>
+                                    <div class="action-btn" style="background:#ff3b30;">✕</div>
+                                </div>
+                                <div class="app-client-card">
+                                    <div class="info">
+                                        <div class="name">刘洋</div>
+                                        <div class="phone">185****3321</div>
+                                        <span class="status-tag done">已验证通过</span>
+                                    </div>
+                                    <div class="action-btn green">✓</div>
+                                </div>
+                                <div class="app-client-card">
+                                    <div class="info">
+                                        <div class="name">孙丽</div>
+                                        <div class="phone">150****6742</div>
+                                        <span class="status-tag pending">待验证</span>
+                                    </div>
+                                    <div class="action-btn">+</div>
+                                </div>
+
+                                <!-- ====== 悬浮小窗口 (核心交互) ====== -->
+                                <div class="float-window">
+                                    <div class="fw-header">
+                                        <span>📱 添加微信</span>
+                                        <span class="close">✕</span>
+                                    </div>
+                                    <div class="fw-name">赵敏</div>
+                                    <div class="fw-phone">177****8921</div>
+                                    <div class="fw-btns">
+                                        <span class="fbtn">📋 复制姓名</span>
+                                        <span class="fbtn">📋 复制手机</span>
+                                        <span class="fbtn">📋 复制备注</span>
+                                        <span class="fbtn primary">📋 复制全部</span>
+                                    </div>
+                                    <div style="margin-top:8px;font-size:11px;color:rgba(255,255,255,0.4);border-top:1px solid rgba(255,255,255,0.08);padding-top:8px;">
+                                        💡 添加用语：您好，我是XX公司张伟，看到贵司在...
+                                    </div>
+                                </div>
+                                <!-- ====== 悬浮小窗口结束 ====== -->
+
+                            </div>
+                            <!-- 底部导航 -->
+                            <div class="phone-bottom-nav">
+                                <div class="bnav active"><span class="icon">🏠</span>客户</div>
+                                <div class="bnav"><span class="icon">📊</span>统计</div>
+                                <div class="bnav"><span class="icon">📋</span>任务</div>
+                                <div class="bnav"><span class="icon">👤</span>我的</div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- 交互说明 -->
+                    <div style="margin-top:14px;font-size:13px;color:#666;background:#f8f9fc;padding:10px 14px;border-radius:8px;line-height:1.7;">
+                        <strong>📌 核心交互流程：</strong><br>
+                        1. 点击客户卡片右侧 <strong>「+」</strong> 按钮 → 跳转微信，APP缩为悬浮小窗口<br>
+                        2. 悬浮窗中一键复制 <strong>姓名、手机号、备注、添加用语</strong><br>
+                        3. 在微信中添加联系人后，返回APP标记 <strong>「待验证 / 已验证通过 / 验证未通过」</strong>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- 状态流转说明 -->
+        <!-- ============================================================ -->
+        <div class="section-title">🔄 客户状态流转</div>
+        <div style="background:#fff;border-radius:16px;padding:24px 28px;border:1px solid #eef1f5;box-shadow:0 4px 20px rgba(0,0,0,0.04);">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;font-size:14px;">
+                <span style="display:flex;align-items:center;gap:6px;">
+                    <span class="status-tag waiting">待分配</span>
+                    <span style="color:#ccc;">→</span>
+                </span>
+                <span style="display:flex;align-items:center;gap:6px;">
+                    <span class="status-tag pending">待验证</span>
+                    <span style="color:#ccc;">→</span>
+                </span>
+                <span style="display:flex;align-items:center;gap:6px;">
+                    <span class="status-tag done">已验证通过</span>
+                    <span style="color:#999;font-size:13px;">（目标状态）</span>
+                </span>
+                <span style="color:#ccc;margin:0 4px;">｜</span>
+                <span style="display:flex;align-items:center;gap:6px;">
+                    <span class="status-tag fail">验证未通过</span>
+                    <span style="color:#999;font-size:13px;">（可重新尝试）</span>
+                </span>
+            </div>
+            <div style="margin-top:14px;padding-top:14px;border-top:1px solid #f0f2f5;font-size:13px;color:#888;display:flex;flex-wrap:wrap;gap:20px;">
+                <div><strong>管理员：</strong>导入客户 → 分配业务员</div>
+                <div><strong>业务员：</strong>查看客户 → 添加微信 → 标记状态</div>
+                <div><strong>数据同步：</strong>APP端标记 → 实时同步至管理后台</div>
+            </div>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- 功能模块总览 -->
+        <!-- ============================================================ -->
+        <div class="section-title">📦 功能模块总览</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+            <div style="background:#fff;border-radius:12px;padding:20px 24px;border:1px solid #eef1f5;">
+                <h4 style="font-size:15px;margin-bottom:10px;color:#4f6ef7;">🖥️ 管理后台</h4>
+                <ul style="list-style:none;font-size:14px;line-height:2;color:#555;">
+                    <li>✓ 仪表盘（数据概览/图表）</li>
+                    <li>✓ 客户管理（导入/编辑/搜索/删除）</li>
+                    <li>✓ 任务分配（批量/单个分配）</li>
+                    <li>✓ 状态追踪（全公司客户状态视图）</li>
+                    <li>✓ 系统管理（用户/权限/日志）</li>
+                    <li>✓ 添加用语模板管理</li>
+                </ul>
+            </div>
+            <div style="background:#fff;border-radius:12px;padding:20px 24px;border:1px solid #eef1f5;">
+                <h4 style="font-size:15px;margin-bottom:10px;color:#34c759;">📱 移动APP</h4>
+                <ul style="list-style:none;font-size:14px;line-height:2;color:#555;">
+                    <li>✓ 我的客户列表（状态筛选/搜索）</li>
+                    <li>✓ 客户详情查看</li>
+                    <li>✓ 一键跳转微信 + 悬浮小窗口</li>
+                    <li>✓ 一键复制（姓名/手机/备注/用语）</li>
+                    <li>✓ 状态标记（待验证/通过/未通过）</li>
+                    <li>✓ 个人统计概览</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- 页脚 -->
+        <!-- ============================================================ -->
+        <div style="margin-top:50px;padding:20px 0;border-top:1px solid #e8ecf1;text-align:center;font-size:13px;color:#aaa;">
+            CRM 客户管理系统 · 产品需求文档 &amp; 设计原型 · V1.0 · 2026.08.20
+        </div>
+
+    </div>
+
+</body>
+</html>

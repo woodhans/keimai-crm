@@ -1,0 +1,83 @@
+package com.keimai.crm.core.net
+
+import kotlinx.serialization.json.JsonElement
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.Path
+import retrofit2.http.Query
+
+/**
+ * 后端契约（apps/api，代码为准）。
+ * 所有业务错误都是 HTTP 200 + body.code != 0，统一由 ApiEnvelope 承载。
+ */
+interface ApiService {
+
+    // ---------------------------------------------------------------- 认证
+
+    @POST("auth/login")
+    suspend fun login(@Body body: LoginRequest): ApiEnvelope<LoginResponse>
+
+    @POST("auth/refresh")
+    suspend fun refresh(@Body body: RefreshRequest): ApiEnvelope<LoginResponse>
+
+    @POST("auth/logout")
+    suspend fun logout(): ApiEnvelope<JsonElement?>
+
+    @GET("auth/nonce")
+    suspend fun nonce(): ApiEnvelope<NonceResponse>
+
+    // ---------------------------------------------------------------- 客户
+
+    @GET("customers")
+    suspend fun customers(
+        @Query("page") page: Int? = null,
+        @Query("pageSize") pageSize: Int? = null,
+        @Query("status") status: String? = null,
+        @Query("poolStatus") poolStatus: String? = null,
+    ): ApiEnvelope<List<CustomerListItemDto>>
+
+    @GET("customers/pool")
+    suspend fun pool(
+        @Query("page") page: Int? = null,
+        @Query("pageSize") pageSize: Int? = null,
+    ): ApiEnvelope<List<CustomerListItemDto>>
+
+    @GET("customers/{id}")
+    suspend fun customerDetail(@Path("id") id: Long): ApiEnvelope<CustomerDetailDto>
+
+    @GET("customers/{id}/trajectory")
+    suspend fun trajectory(@Path("id") id: Long): ApiEnvelope<List<TrajectoryDto>>
+
+    @POST("customers/{id}/claim")
+    suspend fun claim(
+        @Path("id") id: Long,
+        @Body body: CustomerClaimRequest,
+    ): ApiEnvelope<CustomerActionDto>
+
+    // ---------------------------------------------------------------- 通话
+
+    @POST("calls/token")
+    suspend fun callToken(@Body body: CallTokenRequest): ApiEnvelope<CallTokenResponse>
+
+    @POST("calls/report")
+    suspend fun callReport(@Body body: CallReportRequest): ApiEnvelope<CallReportResponse>
+
+    @GET("calls")
+    suspend fun calls(
+        @Query("customerId") customerId: Long? = null,
+        @Query("belongMonth") belongMonth: String? = null,
+        @Query("isValid") isValid: Int? = null,
+        @Query("limit") limit: Int? = null,
+    ): ApiEnvelope<List<CallSessionDto>>
+
+    // ---------------------------------------------------------------- 绩效 / 阈值
+
+    @GET("performance/my")
+    suspend fun myPerformance(@Query("month") month: String? = null): ApiEnvelope<PerformanceResultDto?>
+
+    @GET("thresholds/effective")
+    suspend fun effectiveThreshold(
+        @Query("customerId") customerId: Long? = null,
+    ): ApiEnvelope<EffectiveThresholdDto>
+}

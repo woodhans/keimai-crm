@@ -1,0 +1,341 @@
+package com.keimai.crm.feature.call
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.provider.CallLog
+import android.telephony.TelephonyManager
+import androidx.core.content.ContextCompat
+import com.keimai.crm.core.config.AppConfig
+import com.keimai.crm.core.crypto.ReportSigner
+import com.keimai.crm.core.net.ApiResult
+import com.keimai.crm.core.net.ErrorCodes
+import com.keimai.crm.core.net.SessionRefresher
+import com.keimai.crm.core.net.TokenStore
+import com.keimai.crm.core.time.TimeUtil
+import com.keimai.crm.data.local.OpenCallSessionDao
+import com.keimai.crm.data.local.OpenCallSessionEntity
+import com.keimai.crm.data.queue.ReportQueue
+import com.keimai.crm.data.repo.CallRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.math.abs
+
+/** 拨号与采集的对外状态。 */
+sealed interface CallUiState {
+    data object Idle : CallUiState
+    data class Dialing(val customerName: String) : CallUiState
+    data class InCall(val customerName: String) : CallUiState
+    data class Collected(val message: String) : CallUiState
+    data class Failed(val message: String) : CallUiState
+}
+
+/**
+ * 通话主链路：签发令牌 → 拨号 → 采集时长 → 组装上报 → 入离线队列。
+ *
+ * 采集双源（设计文档 §采集方案）：
+ *   方案 A（主）= 系统 CallLog.DURATION；方案 B（校验）= OFFHOOK→IDLE 自计时。
+ *   两者都在时以 A 为准，差值 ≤ 3 秒记 HIGH，否则 MEDIUM；只有其一记 MEDIUM。
+ *
+ * 进程被杀后靠 [recoverOpenSessions] 回补：令牌与快照已落 Room，重启后只需再读一次 CallLog。
+ */
+@Singleton
+class CallCoordinator @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val calls: CallRepository,
+    private val store: TokenStore,
+    private val refresher: SessionRefresher,
+    private val callLog: CallLogReader,
+    private val watcher: CallStateWatcher,
+    private val queue: ReportQueue,
+    private val sessions: OpenCallSessionDao,
+) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+
+    private val _state = MutableStateFlow<CallUiState>(CallUiState.Idle)
+    val state: StateFlow<CallUiState> = _state.asStateFlow()
+
+    /** 待补传条数（UI 订阅）。 */
+    val pendingCount: Flow<Int> = queue.pendingCount
+
+    @Volatile
+    private var active: ActiveCall? = null
+
+    private data class ActiveCall(
+        val session: OpenCallSessionEntity,
+        val phonePlain: String,
+        var answeredAtMs: Long? = null,
+        var endedAtMs: Long? = null,
+        var observer: ContentObserver? = null,
+        var resolving: Boolean = false,
+    )
+
+    // ---------------------------------------------------------------- 拨号
+
+    suspend fun dial(customerId: Long, customerName: String): ApiResult<Unit> = mutex.withLock {
+        if (active != null) {
+            return@withLock ApiResult.BizError(ErrorCodes.VALIDATION_FAILED, "已有通话进行中")
+        }
+        val salesId = store.userId
+            ?: return@withLock ApiResult.BizError(ErrorCodes.UNAUTHORIZED, "未登录")
+
+        val issued = when (val result = calls.issueToken(customerId)) {
+            is ApiResult.Success -> result.data
+            is ApiResult.BizError -> return@withLock result
+            is ApiResult.NetworkError -> return@withLock result
+        }
+
+        val now = System.currentTimeMillis()
+        val row = OpenCallSessionEntity(
+            clientRequestId = UUID.randomUUID().toString(),
+            customerId = customerId,
+            customerName = customerName,
+            callToken = issued.callToken,
+            phoneHash = issued.phoneHash,
+            // 明文号码只留在内存；落盘仅留后四位用于匹配 CallLog。
+            phoneTail = issued.phone.takeLast(4),
+            salesId = salesId,
+            deviceId = store.deviceId,
+            dialAtMs = now,
+            thresholdSnapshotSec = issued.thresholdSnapshotSec,
+            thresholdLevel = issued.thresholdLevel,
+            thresholdIssuedAt = issued.issuedAt,
+            createdAtMs = now,
+        )
+        sessions.upsert(row)
+
+        val call = ActiveCall(session = row, phonePlain = issued.phone)
+        active = call
+        startForegroundService()
+        startStateWatcher(call)
+        call.observer = callLog.observe { scope.launch { resolve() } }
+        _state.value = CallUiState.Dialing(customerName)
+
+        if (!launchDialer(issued.phone)) {
+            cleanup(call, deleteSession = true)
+            _state.value = CallUiState.Failed("无法唤起拨号界面")
+            return@withLock ApiResult.BizError(ErrorCodes.INTERNAL_ERROR, "无法唤起拨号界面")
+        }
+        ApiResult.Success(Unit)
+    }
+
+    private fun launchDialer(phone: String): Boolean {
+        val uri = Uri.fromParts("tel", phone, null)
+        val canCallDirectly = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CALL_PHONE,
+        ) == PackageManager.PERMISSION_GRANTED
+        // 无 CALL_PHONE 时降级为拨号盘预填：仍能通话，只是号码匹配退化为纯时间窗口。
+        val intent = if (canCallDirectly) {
+            Intent(Intent.ACTION_CALL, uri)
+        } else {
+            Intent(Intent.ACTION_DIAL, uri)
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { context.startActivity(intent) }.isSuccess
+    }
+
+    private fun startStateWatcher(call: ActiveCall) {
+        watcher.start { state ->
+            when (state) {
+                TelephonyManager.CALL_STATE_OFFHOOK -> {
+                    if (call.answeredAtMs == null) call.answeredAtMs = System.currentTimeMillis()
+                    _state.value = CallUiState.InCall(call.session.customerName)
+                }
+
+                TelephonyManager.CALL_STATE_IDLE -> {
+                    if (call.endedAtMs == null) call.endedAtMs = System.currentTimeMillis()
+                    scope.launch { resolve() }
+                }
+            }
+        }
+    }
+
+    private fun startForegroundService() {
+        runCatching {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CallForegroundService::class.java),
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------- 采集与上报
+
+    /** 通话结束（IDLE / CallLog 变化 / 回到前台）后触发；幂等，重复触发只生效一次。 */
+    suspend fun resolve() = mutex.withLock {
+        val call = active ?: return@withLock
+        if (call.resolving) return@withLock
+        call.resolving = true
+        try {
+            val row = readCallLogWithRetry(call.session.dialAtMs, call.session.phoneTail)
+            val timerSec = timerDurationSec(call)
+            val collected = decide(row, timerSec, call.session)
+            if (collected == null) {
+                cleanup(call, deleteSession = true)
+                _state.value = CallUiState.Failed("未采集到通话记录，本次不计入")
+                return@withLock
+            }
+            enqueue(call.session, collected)
+            cleanup(call, deleteSession = true)
+            _state.value = CallUiState.Collected(
+                "已记录 ${TimeUtil.formatDuration(collected.durationSec)}（${collected.dataSource}，${collected.confidence}）",
+            )
+        } finally {
+            call.resolving = false
+        }
+    }
+
+    /** App 回到前台时调用：兜底触发采集（权限缺失或系统延迟时靠它收敛）。 */
+    fun onAppResumed() {
+        if (active != null) scope.launch { resolve() }
+    }
+
+    /** 冷启动回补：把上次没采集完的在途会话补上。 */
+    suspend fun recoverOpenSessions() = mutex.withLock {
+        if (active != null) return@withLock
+        for (row in sessions.all()) {
+            val callLogRow = callLog.readLatestOutgoing(row.dialAtMs, row.phoneTail)
+            if (callLogRow == null) {
+                // 超过保留窗口仍无记录：判定为未接通/被系统清理，丢弃在途会话避免无限堆积。
+                if (System.currentTimeMillis() - row.createdAtMs > STALE_SESSION_MS) {
+                    sessions.delete(row.clientRequestId)
+                }
+                continue
+            }
+            val collected = decide(callLogRow, null, row) ?: continue
+            enqueue(row, collected)
+            sessions.delete(row.clientRequestId)
+        }
+    }
+
+    private suspend fun enqueue(session: OpenCallSessionEntity, collected: CollectedCall) {
+        val key = signingKey()
+        val request = CallReportFactory.build(
+            session = session,
+            collected = collected,
+            appVersion = AppConfig.appVersion,
+            signingKey = key,
+            offline = !isOnline(),
+        )
+        queue.enqueue(request)
+    }
+
+    /** 系统落通话记录有延迟：指数退避重试，而不是固定 sleep。 */
+    private suspend fun readCallLogWithRetry(sinceMs: Long, phoneTail: String?): CallLogRow? {
+        for (delayMs in RETRY_DELAYS_MS) {
+            if (delayMs > 0) delay(delayMs)
+            val row = callLog.readLatestOutgoing(sinceMs, phoneTail)
+            if (row != null) return row
+        }
+        return null
+    }
+
+    private fun timerDurationSec(call: ActiveCall): Int? {
+        val answered = call.answeredAtMs ?: return null
+        val ended = call.endedAtMs ?: return null
+        if (ended < answered) return null
+        return ((ended - answered) / 1000L).toInt()
+    }
+
+    private fun decide(
+        row: CallLogRow?,
+        timerSec: Int?,
+        session: OpenCallSessionEntity,
+    ): CollectedCall? {
+        if (row == null && timerSec == null) return null
+        val direction = when (row?.type) {
+            CallLog.Calls.INCOMING_TYPE -> CallReportFactory.DIRECTION_INCOMING
+            CallLog.Calls.MISSED_TYPE -> CallReportFactory.DIRECTION_MISSED
+            else -> CallReportFactory.DIRECTION_OUTGOING
+        }
+        return when {
+            row != null && timerSec != null -> CollectedCall(
+                callDateMs = row.dateMs,
+                // 方案 A 为准，方案 B 只做交叉校验。
+                durationSec = row.durationSec,
+                direction = direction,
+                dataSource = CallReportFactory.SOURCE_CALLLOG,
+                confidence = if (abs(row.durationSec - timerSec) <= CROSS_CHECK_TOLERANCE_SEC) {
+                    CallReportFactory.CONFIDENCE_HIGH
+                } else {
+                    CallReportFactory.CONFIDENCE_MEDIUM
+                },
+            )
+
+            row != null -> CollectedCall(
+                callDateMs = row.dateMs,
+                durationSec = row.durationSec,
+                direction = direction,
+                dataSource = CallReportFactory.SOURCE_CALLLOG,
+                confidence = CallReportFactory.CONFIDENCE_MEDIUM,
+            )
+
+            else -> CollectedCall(
+                callDateMs = session.dialAtMs,
+                durationSec = timerSec ?: 0,
+                direction = CallReportFactory.DIRECTION_OUTGOING,
+                dataSource = CallReportFactory.SOURCE_APP_TIMER,
+                confidence = CallReportFactory.CONFIDENCE_MEDIUM,
+            )
+        }
+    }
+
+    private suspend fun signingKey(): ByteArray {
+        if (store.signNonce.isNullOrBlank()) refresher.fetchNonce()
+        val nonce = store.signNonce?.takeIf { it.isNotBlank() } ?: FALLBACK_NONCE
+        val salt = store.sessionSalt?.takeIf { it.isNotBlank() }
+            ?: "${store.userId}|${store.deviceId}"
+        return ReportSigner.deriveKey(nonce, salt)
+    }
+
+    private fun cleanup(call: ActiveCall, deleteSession: Boolean) {
+        call.observer?.let { callLog.unregister(it) }
+        watcher.stop()
+        runCatching { context.stopService(Intent(context, CallForegroundService::class.java)) }
+        if (deleteSession) {
+            scope.launch { sessions.delete(call.session.clientRequestId) }
+        }
+        active = null
+    }
+
+    private fun isOnline(): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    fun dismiss() {
+        if (active == null) _state.value = CallUiState.Idle
+    }
+
+    private companion object {
+        /** 指数退避（毫秒）：0 → 400 → 1000 → 2500 → 5000，覆盖系统落库延迟。 */
+        val RETRY_DELAYS_MS = longArrayOf(0L, 400L, 1_000L, 2_500L, 5_000L)
+        const val CROSS_CHECK_TOLERANCE_SEC = 3
+        const val STALE_SESSION_MS = 30 * 60 * 1000L
+        /** nonce 拉取失败时的占位：服务端当前不校验 checksum（issues/003）。 */
+        const val FALLBACK_NONCE = "km-nonce-unavailable"
+    }
+}

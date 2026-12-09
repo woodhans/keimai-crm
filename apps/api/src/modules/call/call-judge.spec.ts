@@ -1,0 +1,181 @@
+/**
+ * 通话判定单测：29/30/31 临界、IVR/网络异常排除、低置信度不入绩效、
+ * dedup 幂等（服务层）、40914 快照不一致（纯比对函数）。
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import {
+  CONFIDENCE,
+  ERROR_CODE,
+  QUEUE_TYPE,
+  REVIEW_STATUS,
+  THRESHOLD_LEVEL,
+  type CallReportRequest,
+} from '@keimai/shared';
+import { belongMonthOf, isExcludedFromRate, judgeCall } from './call-judge.domain';
+import { CallReportService, snapshotMatches } from './call-report.service';
+import { assertAppVersion, compareVersion } from './call.dto';
+import { BizException } from '../../common/filters/biz.exception';
+import { CallSessionEntity, CallTokenLedgerEntity } from './call.entity';
+
+const dedupKey = '25ba374134b2becb3cb1b9d7960af7be536c2e6bb18120a24bc3b92abbed7c69';
+
+function baseInput(patch: Record<string, unknown> = {}) {
+  return {
+    durationSec: 30,
+    thresholdSnapshotSec: 30,
+    queueType: QUEUE_TYPE.NORMAL,
+    confidence: CONFIDENCE.HIGH,
+    reviewStatus: REVIEW_STATUS.NONE,
+    ownershipValid: true,
+    ...patch,
+  };
+}
+
+describe('29/30/31 临界判定', () => {
+  it('29 < 30 → 无效', () => {
+    const result = judgeCall(baseInput({ durationSec: 29 }));
+    expect(result.isValid).toBe(false);
+    expect(result.isCountedPerformance).toBe(0);
+    expect(result.reasonCode).toBe('BELOW_THRESHOLD');
+  });
+
+  it('30 == 30 → 有效（边界包含）', () => {
+    const result = judgeCall(baseInput({ durationSec: 30 }));
+    expect(result.isValid).toBe(true);
+    expect(result.isCountedPerformance).toBe(1);
+    expect(result.reasonCode).toBeNull();
+  });
+
+  it('31 > 30 → 有效', () => {
+    expect(judgeCall(baseInput({ durationSec: 31 })).isValid).toBe(true);
+  });
+
+  it('改阈值后历史快照仍用签发值判定，不被新配置改写', () => {
+    // 签发时阈值 60，当前全局阈值已改成 10：29 秒按快照仍无效。
+    expect(judgeCall(baseInput({ durationSec: 29, thresholdSnapshotSec: 60 })).isValid).toBe(false);
+    expect(judgeCall(baseInput({ durationSec: 60, thresholdSnapshotSec: 60 })).isValid).toBe(true);
+  });
+});
+
+describe('队列排除与置信度', () => {
+  it('VOICEMAIL_IVR(EXCLUDED) 不进有效分子/分母', () => {
+    const result = judgeCall(baseInput({ durationSec: 600, queueType: QUEUE_TYPE.EXCLUDED }));
+    expect(isExcludedFromRate(QUEUE_TYPE.EXCLUDED)).toBe(true);
+    expect(result.isValid).toBe(false);
+    expect(result.isCountedPerformance).toBe(0);
+    expect(result.reasonCode).toBe('VOICEMAIL_IVR');
+  });
+
+  it('NETWORK_ERROR(EXCEPTION) 不进有效分子/分母', () => {
+    const result = judgeCall(baseInput({ durationSec: 600, queueType: QUEUE_TYPE.EXCEPTION }));
+    expect(result.isValid).toBe(false);
+    expect(result.isCountedPerformance).toBe(0);
+    expect(result.reasonCode).toBe('NETWORK_ERROR');
+  });
+
+  it('低置信度 / 待复核：有效但暂不计绩效', () => {
+    const result = judgeCall(baseInput({ confidence: CONFIDENCE.LOW }));
+    expect(result.isValid).toBe(true);
+    expect(result.isCountedPerformance).toBe(0);
+    expect(result.reasonCode).toBe('LOW_CONFIDENCE');
+  });
+
+  it('未接 / 归属无效一律无效', () => {
+    expect(judgeCall(baseInput({ missed: true })).isValid).toBe(false);
+    expect(judgeCall(baseInput({ ownershipValid: false })).isValid).toBe(false);
+  });
+});
+
+describe('快照权威复核 40914', () => {
+  const issuedAt = '2026-01-01T00:00:00.000Z';
+  const token = {
+    thresholdSnapshotSec: 30,
+    thresholdLevel: THRESHOLD_LEVEL.L2,
+    issuedAt: new Date(issuedAt),
+  } as CallTokenLedgerEntity;
+  const report = {
+    thresholdSnapshotSec: 30,
+    thresholdLevel: THRESHOLD_LEVEL.L2,
+    thresholdIssuedAt: issuedAt,
+  } as CallReportRequest;
+
+  it('逐字一致 → 通过', () => {
+    expect(snapshotMatches(report, token)).toBe(true);
+  });
+
+  it('秒数被改为 29 → 不一致', () => {
+    expect(snapshotMatches({ ...report, thresholdSnapshotSec: 29 }, token)).toBe(false);
+  });
+
+  it('级别被改为 L3 → 不一致', () => {
+    expect(snapshotMatches({ ...report, thresholdLevel: THRESHOLD_LEVEL.L3 }, token)).toBe(false);
+  });
+
+  it('签发时刻被篡改 → 不一致', () => {
+    expect(
+      snapshotMatches({ ...report, thresholdIssuedAt: '2026-01-01T00:00:01.000Z' }, token),
+    ).toBe(false);
+  });
+});
+
+describe('dedup 幂等（服务层）', () => {
+  function makeService(existing: CallSessionEntity | null) {
+    const sessions = {
+      findOne: vi.fn().mockResolvedValue(existing),
+      create: vi.fn((v: unknown) => v),
+      save: vi.fn(),
+    };
+    const tokens = { findOne: vi.fn(), save: vi.fn() };
+    const customers = { count: vi.fn() };
+    return {
+      service: new CallReportService(tokens as never, sessions as never, customers as never),
+      sessions,
+      tokens,
+    };
+  }
+
+  const duplicate = {
+    id: 55,
+    isValid: 1,
+    thresholdSnapshotSec: 30,
+    thresholdLevel: THRESHOLD_LEVEL.L2,
+    belongMonth: '2026-01',
+    dedupKey,
+  } as CallSessionEntity;
+
+  it('dedup_key 命中直接返回既有记录，isDuplicate=true 且不再写库', async () => {
+    const { service, sessions, tokens } = makeService(duplicate);
+    const result = await service.report(
+      { dedupKey } as CallReportRequest,
+      {
+        id: 1,
+        role: 'SALES',
+      } as never,
+    );
+    expect(result).toMatchObject({ callSessionId: 55, isValid: true, isDuplicate: true });
+    expect(sessions.save).not.toHaveBeenCalled();
+    expect(tokens.findOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('版本门禁与归属月', () => {
+  it('2.0.9 < 2.1.0 → 42207；2.1.0 / 2.1.1 通过', () => {
+    expect(compareVersion('2.0.9', '2.1.0')).toBeLessThan(0);
+    expect(() => assertAppVersion('2.0.9')).toThrow(BizException);
+    expect(() => assertAppVersion('2.1.0')).not.toThrow();
+    expect(() => assertAppVersion('2.1.1')).not.toThrow();
+  });
+
+  it('归属月按 +08:00 的拨号时刻计算，跨月边界正确', () => {
+    // 2026-01-31T16:00:00Z = 上海 2026-02-01 00:00
+    expect(belongMonthOf(Date.parse('2026-01-31T16:00:00.000Z'))).toBe('2026-02');
+    expect(belongMonthOf(Date.parse('2026-01-31T15:59:59.000Z'))).toBe('2026-01');
+  });
+
+  it('40914 错误码来自 shared 单一来源', () => {
+    expect(ERROR_CODE.THRESHOLD_SNAPSHOT_MISMATCH).toBe(40914);
+    expect(ERROR_CODE.CALL_TOKEN_INVALID).toBe(40913);
+    expect(ERROR_CODE.APP_VERSION_TOO_LOW).toBe(42207);
+  });
+});

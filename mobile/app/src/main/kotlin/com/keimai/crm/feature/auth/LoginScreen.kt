@@ -1,0 +1,164 @@
+package com.keimai.crm.feature.auth
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.keimai.crm.core.net.ApiResult
+import com.keimai.crm.core.net.ErrorCodes
+import com.keimai.crm.core.net.TokenStore
+import com.keimai.crm.data.repo.AuthRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class LoginViewModel @Inject constructor(
+    private val auth: AuthRepository,
+    private val store: TokenStore,
+) : ViewModel() {
+
+    data class UiState(
+        val account: String = "",
+        val password: String = "",
+        val baseUrl: String = "",
+        val showServer: Boolean = false,
+        val loading: Boolean = false,
+        val error: String? = null,
+    )
+
+    private val _state = MutableStateFlow(UiState(baseUrl = store.baseUrl))
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    fun onAccount(value: String) = _state.update { it.copy(account = value, error = null) }
+
+    fun onPassword(value: String) = _state.update { it.copy(password = value, error = null) }
+
+    fun onBaseUrl(value: String) = _state.update { it.copy(baseUrl = value) }
+
+    fun toggleServer() = _state.update { it.copy(showServer = !it.showServer) }
+
+    fun submit() {
+        val current = _state.value
+        when {
+            current.account.isBlank() || current.password.isBlank() -> {
+                _state.update { it.copy(error = "请输入账号和密码") }
+                return
+            }
+
+            current.baseUrl.isBlank() -> {
+                _state.update { it.copy(error = "请填写服务器地址") }
+                return
+            }
+        }
+
+        // 地址先落盘：BaseUrlInterceptor 每次请求都读 store，登录请求本身就用新地址。
+        store.baseUrl = current.baseUrl
+        _state.update { it.copy(loading = true, error = null) }
+
+        viewModelScope.launch {
+            when (val result = auth.login(current.account, current.password)) {
+                is ApiResult.Success -> _state.update { it.copy(loading = false) }
+                is ApiResult.BizError -> _state.update {
+                    it.copy(loading = false, error = ErrorCodes.describe(result.code, result.message))
+                }
+
+                is ApiResult.NetworkError -> _state.update {
+                    it.copy(loading = false, error = "无法连接服务器，请检查服务器地址与网络")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LoginScreen(viewModel: LoginViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsState()
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("KeiMai CRM", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            text = "销售人员端",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
+        )
+
+        OutlinedTextField(
+            value = state.account,
+            onValueChange = viewModel::onAccount,
+            label = { Text("账号") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        OutlinedTextField(
+            value = state.password,
+            onValueChange = viewModel::onPassword,
+            label = { Text("密码") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        )
+
+        TextButton(
+            onClick = viewModel::toggleServer,
+            modifier = Modifier.padding(top = 4.dp),
+        ) {
+            Text(if (state.showServer) "收起服务器地址" else "修改服务器地址")
+        }
+
+        if (state.showServer) {
+            OutlinedTextField(
+                value = state.baseUrl,
+                onValueChange = viewModel::onBaseUrl,
+                label = { Text("服务器地址") },
+                placeholder = { Text("http://192.168.1.10:8443") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        state.error?.let { error ->
+            Text(
+                text = error,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+
+        Button(
+            onClick = viewModel::submit,
+            enabled = !state.loading,
+            modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+        ) {
+            Text(if (state.loading) "登录中…" else "登录")
+        }
+    }
+}

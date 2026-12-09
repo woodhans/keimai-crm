@@ -1,0 +1,97 @@
+/**
+ * 客户 REST 封装。写操作 DTO 与响应复用 @keimai/shared 的单一来源。
+ * TODO: CustomerListItem / CustomerDetail / TrajectoryItem 目前只存在于后端
+ * customer.dto.ts，尚未进入 packages/shared；待后端补充后改为 import type。
+ */
+
+import type {
+  CustomerActionResponse,
+  CustomerAssignRequest,
+  CustomerClaimRequest,
+  CustomerImportRequest,
+  CustomerImportResponse,
+  CustomerRecycleRequest,
+} from '@keimai/shared';
+import { apiGet, apiPost } from './client';
+
+export interface CustomerListItem {
+  readonly id: number;
+  readonly name: string;
+  readonly phoneMask: string;
+  readonly ownerId: number | null;
+  /** 归属业务员姓名（sys_user.name）；公共池（ownerId=null）为 null。 */
+  readonly ownerName: string | null;
+  readonly poolStatus: string;
+  readonly status: string;
+  readonly version: number;
+}
+
+export interface CustomerDetail extends CustomerListItem {
+  readonly wechatId: string | null;
+  readonly remark: string;
+  readonly company: string | null;
+  readonly title: string | null;
+  readonly source: string | null;
+  /** 仅 ADMIN 明文查看时填充；其余角色恒 null。 */
+  readonly phonePlain: string | null;
+  /** 企查查模板工商字段（V2.1.3）。 */
+  readonly establishDate: string | null;
+  readonly registeredAddress: string | null;
+  readonly registeredZip: string | null;
+  readonly morePhones: string | null;
+}
+
+export interface TrajectoryItem {
+  readonly at: string;
+  readonly action: string;
+  readonly actorId: number | null;
+  readonly detail: Record<string, unknown>;
+}
+
+export interface CustomerListQuery {
+  readonly poolStatus?: string;
+  readonly status?: string;
+  readonly page?: number;
+  readonly pageSize?: number;
+}
+
+export function listCustomers(query: CustomerListQuery = {}): Promise<readonly CustomerListItem[]> {
+  return apiGet<readonly CustomerListItem[]>('/customers', { ...query });
+}
+
+export function listPool(query: CustomerListQuery = {}): Promise<readonly CustomerListItem[]> {
+  return apiGet<readonly CustomerListItem[]>('/customers/pool', { ...query });
+}
+
+export function getCustomer(id: number): Promise<CustomerDetail> {
+  return apiGet<CustomerDetail>(`/customers/${id}`);
+}
+
+export function getTrajectory(id: number): Promise<readonly TrajectoryItem[]> {
+  return apiGet<readonly TrajectoryItem[]>(`/customers/${id}/trajectory`);
+}
+
+export function importCustomers(body: CustomerImportRequest): Promise<CustomerImportResponse> {
+  return apiPost<CustomerImportResponse>('/customers/import', body);
+}
+
+export function claimCustomer(
+  id: number,
+  body: CustomerClaimRequest,
+): Promise<CustomerActionResponse> {
+  return apiPost<CustomerActionResponse>(`/customers/${id}/claim`, body);
+}
+
+export function assignCustomer(
+  id: number,
+  body: CustomerAssignRequest,
+): Promise<CustomerActionResponse> {
+  return apiPost<CustomerActionResponse>(`/customers/${id}/assign`, body);
+}
+
+export function recycleCustomer(
+  id: number,
+  body: CustomerRecycleRequest,
+): Promise<CustomerActionResponse> {
+  return apiPost<CustomerActionResponse>(`/customers/${id}/recycle`, body);
+}

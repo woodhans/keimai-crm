@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "baseUrl": ".",
+    "paths": {
+      "@keimai/shared": ["../../packages/shared/dist/index.d.ts"],
+      "@keimai/shared/*": ["../../packages/shared/dist/*"]
+    },
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "types": ["node"],
+    "strictPropertyInitialization": false,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "dist", "test"]
+}

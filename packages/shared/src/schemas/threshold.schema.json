@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://keimai.internal/schemas/threshold.schema.json",
+  "title": "UpsertThresholdRequest",
+  "description": "Contract for PUT /thresholds/global and PUT /thresholds/customers/{id}. threshold_config is the only writable threshold entry. The Zod whitelist in threshold.dto.ts strips unknown fields; no read-only baseline property is present in this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scopeType", "scopeId", "thresholdSec"],
+  "properties": {
+    "scopeType": { "type": "string", "enum": ["GLOBAL", "CUSTOMER"] },
+    "scopeId": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "GLOBAL must be 0; CUSTOMER is a positive customer id"
+    },
+    "thresholdSec": { "type": "integer", "minimum": 1, "maximum": 600 },
+    "changeReason": { "type": "string", "maxLength": 512 },
+    "version": { "type": "integer", "minimum": 1 }
+  },
+  "x-kotlin-package": "com.keimai.crm.generated",
+  "x-kotlin-class": "UpsertThresholdRequest",
+  "x-forbidden-properties": ["readOnlyBaseline"]
+}

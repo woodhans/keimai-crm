@@ -1,0 +1,27 @@
+# CRM 缺陷台账
+
+记录本地容器验证（2026-12-09）中确认、尚未修复的问题。每条一个文件，编号即文件名前缀。
+
+| ID | 标题 | 级别 | 状态 | 主要位置 |
+|---|---|---|---|---|
+| 001 | nginx 缓存上游 IP，重建 api 后 502 | 中 | OPEN | `deploy/nginx/nginx.single.conf` |
+| 002 | 三个进程各自执行定时任务 | 中 | OPEN | `apps/api/src/app.module.ts`、`modules/scheduler/*` |
+| 003 | 通话上报的 checksum / phoneHash 未校验 | 高（安全） | OPEN | `apps/api/src/modules/call/call-report.service.ts` |
+| 004 | 回收后 24h 冷却记在操作人而非原归属业务员 | 低 | OPEN | `apps/api/src/modules/customer/customer.service.ts:302` |
+| 005 | 主管可查看非所辖业务员的通话 | 中 | OPEN | `apps/api/src/modules/call/call.controller.ts:61-86` |
+| 006 | 快照 issuedAt 逐字比对是脆弱契约（端侧时间类型会偶发 40914） | 中 | OPEN（待拍板） | `apps/api/src/modules/call/call-report.service.ts:26-33` |
+| 007 | 通话列表把 checksum / dedupKey / phoneHash 一并返回客户端 | 低 | OPEN | `apps/api/src/modules/call/call-report.service.ts::list()` |
+| 008 | `verify_android_build.py` 的 mtime 取证基线已过期（本轮 `app/build.gradle.kts` 亦触发） | 低（流程） | OPEN（待 QA 裁决） | `tests/verify_android_build.py` |
+
+已修复（同日，见 `tests/local_runtime_validation.md`）：
+
+| 标题 | 修复位置 |
+|---|---|
+| `performance_rule.scopeType` 缺列名映射，绩效接口 500 | `performance.entity.ts` |
+| 登出 / refresh 旋转后令牌不失效（黑名单双实例 + refresh 未自查） | `common/guards/token-blacklist.ts`、`auth.service.ts` |
+| `/health` 双层响应信封 | `app.module.ts` HealthController |
+| 构建上下文含 `node_modules` 与 `.env` | 新增 `.dockerignore` |
+| 冒烟脚本 `issuedAt` 经 PowerShell DateTime 往返丢毫秒尾随零，导致 40914 假失败；「篡改快照」用例因 token 与 issuedAt 错配而恒真 | `tests/local_smoke.ps1`（新增 `-Raw` 与 `Raw-Field`，`Build-Report` 显式传 `IssuedAt/SnapshotSec/Level`） |
+| 端侧 3 处 Kotlin 编译错误（reified 序列化重载、`ApiEnvelope<JsonElement?>` 不满足 `T : Any`、`MessageBox` 尾随 lambda 绑到 `modifier`） | `SessionRefresher.kt`、`AuthRepository.kt`、`CustomerDetailScreen.kt` |
+
+复现环境：`docker compose up -d`，入口 `http://127.0.0.1:8443`，测试账号见 `tests/local_runtime_validation.md` §6。

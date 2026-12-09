@@ -1,0 +1,106 @@
+%% 操作指南页面 · 时序图（阶段二定稿）
+%% 场景A：#67 会话恢复 A 路径 —— 模块加载期同步恢复 role，AuthGuard 零竞态
+%% 场景B：指南页 —— 三级角色解析 + 两套语义隔离 + 越权链接整条不渲染
+%% 场景C：#68 WebSocket —— 命名空间修正后的事件到达路径
+%% 场景D：未登录访问 /guide → 既有 AuthGuard 拦截 → 登录后回跳（不新增鉴权代码）
+
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant BR as BrowserRouter
+    participant AG as AuthGuard
+    participant AS as AppShell
+    participant ST as AuthStore
+    participant RJ as ReadSessionFromToken
+    participant GP as GuidePage
+    participant GM as GuideModel
+    participant RM as RouteMetaRegistry
+    participant GC as GuideContent
+    participant WS as useWsEvent
+    participant GW as EventsGateway
+
+    %% ============ 场景A：#67 会话恢复 ============
+    rect rgb(238, 247, 240)
+    Note over U,GW: 场景A · #67 A 路径 模块加载期同步恢复 role
+    U->>BR: F5 刷新任意页
+    BR->>BR: 加载模块 App 触发 stores/auth.ts 模块级初始化
+    ST->>ST: readStored AUTH_TOKEN_KEY 取 access token
+    ST->>RJ: readSessionFromToken(token)
+    RJ->>RJ: split 第 2 段 base64url 归一 JSON.parse
+    RJ->>RJ: 校验 role 合法性与 type 等于 access
+    RJ->>RJ: toRole 降级 未知角色一律 SALES
+    RJ-->>ST: session 含 role account id 或 null
+    ST-->>ST: 初始化 role 与 user 与 dataScope 同步完成
+    Note over ST: 全程无网络请求 无 await React 首次渲染前即已完成
+    BR->>AG: 渲染外层 AuthGuard
+    AG->>ST: read accessToken 与 role
+    ST-->>AG: accessToken 非空 role 已恢复
+    AG-->>BR: 放行 不再因 role 为 null 打回
+    BR->>AS: 渲染 AppShell
+    AS->>ST: read role
+    ST-->>AS: role 正确
+    AS->>AS: 菜单过滤 roleAllows 通过 12 项全部显示
+    AS-->>U: 顶栏角色标签与数据范围标签正常 菜单不为空 内容区不空白
+    end
+
+    %% ============ 场景B：指南页 ============
+    rect rgb(232, 240, 253)
+    Note over U,GC: 场景B · 指南页 零请求 零轮询 两套语义隔离
+    U->>BR: 点菜单末位「操作指南」
+    BR->>AG: 渲染 guarded /guide
+    AG->>ST: read accessToken 与 role
+    ST-->>AG: token 非空
+    AG-->>BR: 放行 requiredRole 未设 故不判角色
+    BR->>GP: 渲染 GuidePage
+    GP->>ST: read role
+    ST-->>GP: role 为 SALES 示例
+    GP->>GM: resolveRole storeRole 与 accessToken
+    GM->>GM: 第一级 store 命中 第二级 JWT 兜底备用
+    GM-->>GP: Role 为 SALES
+    GP->>GC: 读取静态指南文档 零网络请求
+    GC-->>GP: GuideDocument 含 contentVersion 与 14 章
+    GP->>GM: visibleChapters doc 与 SALES
+    GM->>GM: 章节级 roles 精确匹配 非超集
+    GM-->>GP: SALES 可见 10 章
+    GP->>GM: visibleBlocks chapter 与 SALES
+    GM-->>GP: 块级 roles 再过滤
+    GP->>GM: selectLinks chapter 与 SALES
+    GM->>RM: findRouteMeta 取目标页 requiredRole
+    RM-->>GM: RouteMeta 含 requiredRole
+    GM->>GM: roleAllows 超集判定 越权链接整条剔除
+    GM-->>GP: 可见关联页路径 为空则按钮不渲染
+    GP->>GM: buildToc 与 countVisible
+    GM-->>GP: 目录条目数 等于 可见章节数
+    GP-->>U: 左侧 Anchor 目录 + 右侧 Collapse 卡片 首章展开
+    end
+
+    %% ============ 场景C：#68 WebSocket ============
+    rect rgb(253, 243, 224)
+    Note over U,GW: 场景C · #68 命名空间修正后事件真正到达
+    U->>BR: 登录后台 页面挂载
+    BR->>WS: useWsEvent 触发
+    WS->>WS: 拼 URL 追加命名空间 /km 幂等处理防 /km/km
+    WS->>GW: 连接 /socket.io 引擎路径加 WS 帧 nsp 为 /km
+    GW-->>WS: 握手成功 101 加入 /km 命名空间
+    Note over WS,GW: 只修 nginx 不改客户端 会握手成功但收不到事件
+    U->>GW: 另一端触发业务动作 如导入客户
+    GW->>GW: fanout 广播 km:event 到 /km 命名空间
+    GW-->>WS: 收到 km:event
+    WS->>BR: onEvent 触发 queryClient.invalidateQueries
+    BR-->>U: 列表自动刷新 零轮询
+    end
+
+    %% ============ 场景D：未登录访问 ============
+    rect rgb(250, 240, 240)
+    Note over U,BR: 场景D · 未登录访问 /guide 走既有鉴权 不新增代码
+    U->>BR: 未登录直接访问 /guide
+    BR->>AG: 渲染外层 AuthGuard
+    AG->>ST: read accessToken
+    ST-->>AG: null
+    AG-->>BR: Navigate 到 /login 并带 state.from 等于 /guide
+    BR-->>U: 显示登录页
+    U->>BR: 提交账号口令
+    BR->>ST: setSession 写入 token 与 role
+    BR->>BR: 读 location.state.from 导航回 /guide
+    BR-->>U: 进入操作指南
+    end

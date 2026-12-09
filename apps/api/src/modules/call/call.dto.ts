@@ -1,0 +1,66 @@
+/** 通话入口的运行时校验：复用 shared zod schema，错误码映射到 shared ERROR_CODE。 */
+
+import {
+  APP_CONTRACT,
+  ERROR_CODE,
+  callReportSchema,
+  callTokenRequestSchema,
+  type CallReportRequest,
+  type CallTokenRequest,
+} from '@keimai/shared';
+import { BizException } from '../../common/filters/biz.exception';
+
+export interface CallTokenQuery {
+  readonly customerId: number;
+  /** 兼容旧端可传；服务端以 customer.phone_hash 为权威，签发时覆盖。 */
+  readonly phoneHash?: string;
+  readonly appVersion: string;
+  readonly deviceId: string;
+  readonly clientRequestId: string;
+}
+
+/** 版本号比较：逐段数值比较，缺段按 0 补齐（2.1 < 2.1.0 视为相等）。 */
+export function compareVersion(left: string, right: string): number {
+  const a = left.split('.').map((part) => Number.parseInt(part, 10) || 0);
+  const b = right.split('.').map((part) => Number.parseInt(part, 10) || 0);
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i += 1) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) return diff > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+/** 最低 APP 版本门禁：低于 shared APP_CONTRACT.MIN_APP_VERSION → 42207。 */
+export function assertAppVersion(version: string): void {
+  if (compareVersion(version, APP_CONTRACT.MIN_APP_VERSION) < 0) {
+    throw new BizException(ERROR_CODE.APP_VERSION_TOO_LOW);
+  }
+}
+
+export function parseTokenRequest(body: unknown): CallTokenQuery {
+  const parsed = callTokenRequestSchema.safeParse(body);
+  if (!parsed.success) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+  assertAppVersion((parsed.data as CallTokenRequest).appVersion);
+  return parsed.data as CallTokenQuery;
+}
+
+export interface ParsedReport {
+  readonly report: CallReportRequest;
+  readonly body: unknown;
+}
+
+export function parseReport(body: unknown): ParsedReport {
+  const parsed = callReportSchema.safeParse(body);
+  if (!parsed.success) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+  return { report: parsed.data, body };
+}
+
+/** 列表过滤参数，全部由控制器从 query string 显式转换。 */
+export interface CallListQuery {
+  readonly salesId?: number;
+  readonly customerId?: number;
+  readonly belongMonth?: string;
+  readonly isValid?: number;
+  readonly limit?: number;
+}

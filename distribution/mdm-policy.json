@@ -1,0 +1,52 @@
+{
+  "policyId": "keimai-crm-android-2.1.0",
+  "policyVersion": "2.1.0",
+  "platform": "ANDROID_ONLY",
+  "distributionChannel": "ENTERPRISE_MDM_OR_INTERNAL_APK",
+  "publicAppStore": false,
+  "packageName": "com.keimai.crm",
+  "minAppVersion": "2.1.0",
+  "minSdk": 26,
+  "targetSdk": 34,
+  "enforcedVersionGate": {
+    "enabled": true,
+    "serverConfigKey": "CFG_MIN_APP_VERSION",
+    "rejectCode": 42207,
+    "checkedEndpoints": ["/api/v1/auth/login", "/api/v1/calls/token", "/api/v1/calls/report"]
+  },
+  "allowedPermissions": [
+    "android.permission.CALL_PHONE",
+    "android.permission.READ_CALL_LOG",
+    "android.permission.READ_PHONE_STATE",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.SYSTEM_ALERT_WINDOW"
+  ],
+  "networkPolicy": {
+    "cleartextTrafficPermitted": false,
+    "tlsRequired": true,
+    "internalCaRequired": true,
+    "intranetOnly": true,
+    "externalSaasAllowlist": ["jpush"]
+  },
+  "runtimePolicy": {
+    "allowInstallFromUnknownSources": true,
+    "allowBackup": false,
+    "requireDeviceEncryption": true,
+    "requireScreenLock": true,
+    "allowScreenshot": false,
+    "allowDebugBuild": false
+  },
+  "compliance": {
+    "employeeConsentRequired": true,
+    "privacyPolicyPath": "distribution/privacy-policy.md",
+    "collectedFields": ["phoneHash", "durationSec", "callDateMs", "direction", "dataSource", "appVersion", "deviceId"],
+    "explicitlyExcluded": ["callAudio", "callContent", "phonePlain", "phone_enc", "contactList", "sms", "location"],
+    "noPeriodicClientPolling": true
+  },
+  "rollout": {
+    "pilotSalesCount": 5,
+    "pilotSupervisorCount": 1,
+    "rollbackArtifact": "apps/api/src/migrations/V2.1.1__rollback_v1_templates.sql"
+  }
+}

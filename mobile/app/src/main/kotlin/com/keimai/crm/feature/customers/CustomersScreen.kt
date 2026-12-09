@@ -1,0 +1,256 @@
+package com.keimai.crm.feature.customers
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.keimai.crm.core.net.ApiResult
+import com.keimai.crm.core.net.CustomerListItemDto
+import com.keimai.crm.core.net.ErrorCodes
+import com.keimai.crm.core.net.TokenStore
+import com.keimai.crm.core.net.clearIfUnauthorized
+import com.keimai.crm.data.repo.CustomerRepository
+import com.keimai.crm.ui.common.Dict
+import com.keimai.crm.ui.common.LoadingBox
+import com.keimai.crm.ui.common.MessageBox
+import com.keimai.crm.ui.common.StatusTag
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class CustomersViewModel @Inject constructor(
+    private val repo: CustomerRepository,
+    private val store: TokenStore,
+) : ViewModel() {
+
+    data class UiState(
+        val pool: Boolean = false,
+        val loading: Boolean = false,
+        val items: List<CustomerListItemDto> = emptyList(),
+        val error: String? = null,
+        val claimingId: Long? = null,
+        val notice: String? = null,
+    )
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    init {
+        load(false)
+    }
+
+    fun switchTab(pool: Boolean) {
+        if (_state.value.pool == pool) return
+        _state.update { it.copy(pool = pool, items = emptyList()) }
+        load(pool)
+    }
+
+    fun refresh() = load(_state.value.pool)
+
+    fun clearNotice() = _state.update { it.copy(notice = null) }
+
+    /** 抢领必须回传列表里的 version（乐观锁），否则服务端 40910。 */
+    fun claim(item: CustomerListItemDto) {
+        _state.update { it.copy(claimingId = item.id) }
+        viewModelScope.launch {
+            when (val result = repo.claim(item.id, item.version)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(claimingId = null, notice = "抢领成功：${item.name}") }
+                    load(_state.value.pool)
+                }
+
+                is ApiResult.BizError -> {
+                    store.clearIfUnauthorized(result.code)
+                    _state.update {
+                        it.copy(claimingId = null, notice = ErrorCodes.describe(result.code, result.message))
+                    }
+                }
+
+                is ApiResult.NetworkError -> _state.update {
+                    it.copy(claimingId = null, notice = "网络异常，抢领未提交")
+                }
+            }
+        }
+    }
+
+    private fun load(pool: Boolean) {
+        _state.update { it.copy(loading = true, error = null) }
+        viewModelScope.launch {
+            val result = if (pool) repo.pool() else repo.myCustomers()
+            when (result) {
+                is ApiResult.Success -> _state.update { it.copy(loading = false, items = result.data) }
+                is ApiResult.BizError -> {
+                    store.clearIfUnauthorized(result.code)
+                    _state.update {
+                        it.copy(loading = false, error = ErrorCodes.describe(result.code, result.message))
+                    }
+                }
+
+                is ApiResult.NetworkError -> _state.update {
+                    it.copy(loading = false, error = "网络异常，请稍后重试")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CustomersScreen(
+    onOpen: (Long) -> Unit,
+    viewModel: CustomersViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.notice) {
+        val text = state.notice ?: return@LaunchedEffect
+        snackbar.showSnackbar(text)
+        viewModel.clearNotice()
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            TabRow(selectedTabIndex = if (state.pool) 1 else 0) {
+                Tab(
+                    selected = !state.pool,
+                    onClick = { viewModel.switchTab(false) },
+                    text = { Text("我的客户") },
+                )
+                Tab(
+                    selected = state.pool,
+                    onClick = { viewModel.switchTab(true) },
+                    text = { Text("公共池") },
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (state.pool) {
+                        "公共池客户，抢领后归属到你名下"
+                    } else {
+                        "共 ${state.items.size} 位客户"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = viewModel::refresh) {
+                    Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
+                }
+            }
+
+            Box(modifier = Modifier.weight(1f)) {
+                val error = state.error
+                when {
+                    state.loading && state.items.isEmpty() -> LoadingBox()
+                    error != null && state.items.isEmpty() -> MessageBox(error, "重试", viewModel::refresh)
+                    state.items.isEmpty() -> MessageBox(if (state.pool) "公共池暂无客户" else "暂无客户")
+                    else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(state.items, key = { it.id }) { item ->
+                            CustomerRow(
+                                item = item,
+                                pool = state.pool,
+                                claiming = state.claimingId == item.id,
+                                onOpen = { onOpen(item.id) },
+                                onClaim = { viewModel.claim(item) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+@Composable
+private fun CustomerRow(
+    item: CustomerListItemDto,
+    pool: Boolean,
+    claiming: Boolean,
+    onOpen: () -> Unit,
+    onClaim: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clickable(onClick = onOpen),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                StatusTag(Dict.customerStatus(item.status), Dict.statusColor(item.status))
+            }
+
+            Text(
+                text = item.phoneMask,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "业务员：${item.ownerName ?: "未分配"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (pool) {
+                    Button(onClick = onClaim, enabled = !claiming) {
+                        Text(if (claiming) "抢领中…" else "抢领")
+                    }
+                } else {
+                    StatusTag(Dict.poolStatus(item.poolStatus), Dict.statusColor(item.poolStatus))
+                }
+            }
+        }
+    }
+}

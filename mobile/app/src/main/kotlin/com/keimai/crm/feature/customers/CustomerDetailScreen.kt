@@ -1,0 +1,239 @@
+package com.keimai.crm.feature.customers
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.keimai.crm.core.net.ApiResult
+import com.keimai.crm.core.net.CustomerDetailDto
+import com.keimai.crm.core.net.ErrorCodes
+import com.keimai.crm.core.net.TokenStore
+import com.keimai.crm.core.net.TrajectoryDto
+import com.keimai.crm.core.net.clearIfUnauthorized
+import com.keimai.crm.core.time.TimeUtil
+import com.keimai.crm.data.repo.CustomerRepository
+import com.keimai.crm.ui.common.Dict
+import com.keimai.crm.ui.common.InfoRow
+import com.keimai.crm.ui.common.LoadingBox
+import com.keimai.crm.ui.common.MessageBox
+import com.keimai.crm.ui.common.StatusTag
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class CustomerDetailViewModel @Inject constructor(
+    private val repo: CustomerRepository,
+    private val store: TokenStore,
+) : ViewModel() {
+
+    data class UiState(
+        val loading: Boolean = false,
+        val detail: CustomerDetailDto? = null,
+        val trajectory: List<TrajectoryDto> = emptyList(),
+        val error: String? = null,
+    )
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    fun load(customerId: Long) {
+        _state.update { UiState(loading = true) }
+        viewModelScope.launch {
+            when (val detail = repo.detail(customerId)) {
+                is ApiResult.Success -> {
+                    // 轨迹失败不影响主信息展示。
+                    val trajectory = (repo.trajectory(customerId) as? ApiResult.Success)?.data.orEmpty()
+                    _state.update { it.copy(loading = false, detail = detail.data, trajectory = trajectory) }
+                }
+
+                is ApiResult.BizError -> {
+                    store.clearIfUnauthorized(detail.code)
+                    _state.update {
+                        it.copy(loading = false, error = ErrorCodes.describe(detail.code, detail.message))
+                    }
+                }
+
+                is ApiResult.NetworkError -> _state.update {
+                    it.copy(loading = false, error = "网络异常，请稍后重试")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CustomerDetailScreen(
+    customerId: Long,
+    onBack: () -> Unit,
+    onDial: (Long, String) -> Unit,
+    viewModel: CustomerDetailViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsState()
+
+    LaunchedEffect(customerId) { viewModel.load(customerId) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text("客户详情") },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "返回")
+                }
+            },
+            actions = {
+                IconButton(onClick = { viewModel.load(customerId) }) {
+                    Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
+                }
+            },
+        )
+
+        val detail = state.detail
+        val error = state.error
+        when {
+            state.loading && detail == null -> LoadingBox()
+            error != null && detail == null -> MessageBox(
+                message = error,
+                actionLabel = "重试",
+                onAction = { viewModel.load(customerId) },
+            )
+            detail == null -> MessageBox("未找到客户")
+            else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(text = detail.name, style = MaterialTheme.typography.titleLarge)
+                            Row(modifier = Modifier.padding(top = 6.dp)) {
+                                StatusTag(
+                                    Dict.customerStatus(detail.status),
+                                    Dict.statusColor(detail.status),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                StatusTag(
+                                    Dict.poolStatus(detail.poolStatus),
+                                    Dict.statusColor(detail.poolStatus),
+                                )
+                            }
+
+                            Button(
+                                onClick = { onDial(detail.id, detail.name) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Call,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("呼叫客户")
+                            }
+
+                            Text(
+                                text = "号码由系统一次性下发，通话结束后自动记录时长",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "客户资料",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            )
+                            InfoRow("法定代表人", detail.name)
+                            InfoRow("手机号", detail.phoneMask)
+                            InfoRow("公司", detail.company)
+                            InfoRow("职位", detail.title)
+                            InfoRow("微信", detail.wechatId)
+                            InfoRow("来源", detail.source)
+                            InfoRow("成立日期", detail.establishDate)
+                            InfoRow("注册地址", detail.registeredAddress)
+                            InfoRow("注册地址邮编", detail.registeredZip)
+                            InfoRow("更多电话", detail.morePhones)
+                            InfoRow("业务员", detail.ownerName ?: "未分配")
+                            InfoRow("备注", detail.remark)
+                        }
+                    }
+                }
+
+                item {
+                    Text(
+                        text = "轨迹（${state.trajectory.size}）",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp),
+                    )
+                }
+
+                items(
+                    items = state.trajectory,
+                    key = { "${it.at}|${it.action}|${it.actorId}" },
+                ) { row ->
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = Dict.trajectoryAction(row.action),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = "${displayAt(row.at)} · 操作人 ${row.actorId ?: "系统"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+    }
+}
+
+private fun displayAt(iso: String): String {
+    val epochMs = TimeUtil.parseIsoToEpochMs(iso) ?: return iso
+    return TimeUtil.displayDateTime(epochMs)
+}

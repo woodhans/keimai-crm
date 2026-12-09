@@ -1,0 +1,28 @@
+# KeiMai CRM · 工作区冻结基线清单（主理人生成 · 供 QA 第 2 轮容器复跑前核对）
+# 生成时间: 2026-11-17 21:02:50
+# 用途: 工作区非 git 仓库，用本清单代替 git diff 作为复跑前的基线证据。
+# 格式: SHA256  字节数  mtime  路径
+
+fb43776ad137381bc4a35c8cf014e5ac64df7e51ad0e1ba0040b256738567805    22368  2026-11-17 20:56:07  docker-compose.yml
+5dcb0fd8391ef1713d7a191f2d29b548f0ebe25ef4c3cf62f17083ad155d68e1     2608  2026-11-16 12:21:13  .env
+19c7e5419c1265060f510d8dfd060f49be8ca7a5a84fcea09487e2a1ffefb878     2406  2026-11-16 14:20:54  .env.example
+297ec57a5e148cce88c5bb0bf999d6a7ca19d0dd14febf4898f4d11664cc07b2     8771  2026-11-16 14:26:40  apps/api/src/config/database.config.ts
+444ffcd9209d19ff0dc4fe869277d909ee0d6655352c57960f27a8ecbe2f29f3    15953  2026-11-16 14:22:12  deploy/mysql/init/00_v1_baseline.sql
+f483523b37809c7398360b37e83b7de6dfe68baf0c9bd1071c4701aa6cb08ff6    28669  2026-11-17 20:56:25  deploy/mysql/init/01_keimai_migrations.sql
+d77cac99f0dd2ba222b329f5752fb1b7e1dc0973292a115d6b61c71ef6679421    19649  2026-11-17 20:55:26  deploy/mysql/init-replica/replica-init.sh
+90f5ed2f3ca4d5a24889deb39c1a506fd8c5de7664783219e8d88483bed62d04     9173  2026-11-17 21:00:02  deploy/mysql/init-replica/README.md
+c28494c52f32025e31489fcb1c11724d01636feeb6994931e086fff45dcf3ca8    51516  2026-11-17 20:54:52  deploy/scripts/b-group-verify.sh
+e65a5e388432e05518c5a39a95f85e632ddddbafdb5fc5e9883ee25785e36270     8844  2026-11-16 14:29:21  deploy/README.md
+1e07f2e8f8f30189f7fbe1e0f019887ea438713a3dccbd2e5e4c8ea4549cf9f0    12036  2026-11-16 14:58:35  docs/ddl/V2.1_increment.sql
+c469c3313c3871cae0f27a278d10c964e7328fefb19c526721162905b7fbb358   129413  2026-11-16 16:01:34  tests/verify_m1.py
+f9a25b91fc7101398f15737c6495c85e3ceb5161c5ee8527170198ad9051d31d    80560  2026-11-17 20:59:42  tests/verify_bgroup_execution.py
+7e1311b60a058b04e79d8b093ecf41eecf5a8e86337fe0fce781c0ccb32b1655    41794  2026-11-16 12:52:05  tests/verify_bgroup_prep.py
+32bf250db16e46a43478d8515bec62ccc58066ecc1bd4e951df21907cd4c9147    14983  2026-11-15 15:37:56  tests/verify_android_build.py
+64c223a0c34e596e95bbe8719377ca4d45dc296696d0823950cef5c16c5f6c8b     1052  2026-11-12 20:46:08  tests/test_m1_contracts.py
+cf5dc7f60604290cb77b5a90fd003597ab1d221913034c08c65b343c934377a5     7924  2026-11-12 21:01:28  tests/test_algorithm_vectors.py
+
+13bbd8ebd2d062f4269366bfccc745a332ef4ac46ad82e73b1b670cb536644f9       41                    -  TREE:apps/
+042ecf7a3cd106792a8c6c62439e4ce32022dd88e9d01c0e43b7e3944199479b       33                    -  TREE:packages/
+02c1ddf19e7eba2352689db0200d81b4a79edec6146b79a8c2ffaf283f858030       21                    -  TREE:mobile/
+eb4a119ba81559e051ee3e58b2604600936f4ec3f00cb9858c943587d633bd17       14                    -  TREE:deploy/
+a61c6dee8fb6313d9b4afe1d5e1a9e22785b21b607c47546c336ba4c9f5763ca       21                    -  TREE:tests/

@@ -1,0 +1,135 @@
+/**
+ * callToken 签发服务端权威快照。
+ * issuedAt / snapshotRetainUntil 使用固定时钟函数，便于单测与跨语言比对。
+ *
+ * ★ 号码来源权威（V2.1.4 / CH-21）：
+ *   - 明文手机号：customer.phone_enc（AES-256-GCM）解密，签发时一次性下发，并写 sys_operation_log；
+ *   - 盲索引：customer.phone_hash（HMAC-SHA256），端侧上报必须原样回带，否则 40913；
+ *   - 端侧请求里的 phoneHash 仅兼容旧端，**不写入台账**，杜绝伪造上报号码。
+ */
+
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { randomBytes } from 'node:crypto';
+import { Repository } from 'typeorm';
+import {
+  CONFIG_KEYS,
+  ERROR_CODE,
+  ROLE,
+  findConfigDefault,
+  type CallTokenResponse,
+  type ConfigKey,
+} from '@keimai/shared';
+import { BizException } from '../../common/filters/biz.exception';
+import type { AuthenticatedUser } from '../../common/guards/roles.guard';
+import { AesGcmService } from '../../common/crypto/aes-gcm.service';
+import { CustomerEntity } from '../customer/customer.entity';
+import { OperationLogEntity } from '../user/operation-log.entity';
+import { ThresholdService } from '../threshold/threshold.service';
+import { CallTokenLedgerEntity } from './call.entity';
+import type { CallTokenQuery } from './call.dto';
+
+const TOKEN_TTL_MS = 300 * 1000;
+const SNAPSHOT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+function configNumber(key: ConfigKey): number {
+  const found = findConfigDefault(key);
+  const value = found === undefined ? Number.NaN : Number(found.value);
+  return Number.isFinite(value) ? value : 0;
+}
+
+@Injectable()
+export class CallTokenService {
+  constructor(
+    @InjectRepository(CallTokenLedgerEntity)
+    private readonly tokens: Repository<CallTokenLedgerEntity>,
+    @InjectRepository(CustomerEntity)
+    private readonly customers: Repository<CustomerEntity>,
+    @InjectRepository(OperationLogEntity)
+    private readonly logs: Repository<OperationLogEntity>,
+    private readonly thresholds: ThresholdService,
+    private readonly aes: AesGcmService,
+  ) {}
+
+  /** 签发一次性令牌；阈值快照来自当前生效配置，签发后不再随配置变化。 */
+  public async issue(input: CallTokenQuery, user: AuthenticatedUser): Promise<CallTokenResponse> {
+    const customer = await this.customers.findOne({ where: { id: input.customerId } });
+    if (customer === null) throw new BizException(ERROR_CODE.NOT_FOUND);
+    if (customer.ownerId !== user.id && user.role !== ROLE.ADMIN && user.role !== ROLE.SUPERVISOR) {
+      throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
+    }
+
+    // 号码权威：盲索引取 customer.phone_hash，明文取 phone_enc 解密；端侧自带值一律忽略。
+    const phoneHash = customer.phoneHash;
+    let phone: string;
+    try {
+      phone = this.aes.decrypt(customer.phoneEnc.toString('utf8'));
+    } catch {
+      throw new BizException(ERROR_CODE.INTERNAL_ERROR);
+    }
+    await this.audit(user.id, 'CALL_TOKEN_ISSUE_PLAIN_PHONE', input.customerId, {
+      customerId: input.customerId,
+      deviceId: input.deviceId,
+      appVersion: input.appVersion,
+      clientRequestId: input.clientRequestId,
+    });
+
+    const effective = await this.thresholds.effectiveForToken(input.customerId);
+    const issuedAt = new Date();
+    const ttlSec = configNumber(CONFIG_KEYS.TOKEN_TTL_SEC) || 300;
+    const retainDays = configNumber(CONFIG_KEYS.TOKEN_SNAPSHOT_RETENTION_DAYS) || 30;
+    const callToken = randomBytes(32).toString('hex');
+
+    const row = this.tokens.create({
+      callToken,
+      salesId: user.id,
+      customerId: input.customerId,
+      phoneHash,
+      salesNameSnapshot: user.account,
+      thresholdSnapshotSec: effective.sec,
+      thresholdLevel: effective.level,
+      thresholdConfigId: effective.configId,
+      issuedAt,
+      activeExpiresAt: new Date(issuedAt.getTime() + ttlSec * 1000),
+      snapshotRetainUntil: new Date(issuedAt.getTime() + retainDays * 24 * 60 * 60 * 1000),
+      status: 'ISSUED',
+      usedAt: null,
+      appVersion: input.appVersion,
+      deviceId: input.deviceId,
+    });
+    await this.tokens.save(row);
+
+    return {
+      callToken,
+      phone,
+      phoneHash,
+      thresholdSnapshotSec: effective.sec,
+      thresholdLevel: effective.level,
+      issuedAt: issuedAt.toISOString(),
+      activeExpiresAt: new Date(issuedAt.getTime() + ttlSec * 1000).toISOString(),
+      snapshotRetainUntil: new Date(
+        issuedAt.getTime() + retainDays * 24 * 60 * 60 * 1000,
+      ).toISOString(),
+      salesNameSnapshot: user.account,
+    };
+  }
+
+  /** 明文号码下发必须留痕（与 customer.detail 的 CUSTOMER_READ_PLAIN_PHONE 同口径）。 */
+  private async audit(
+    userId: number,
+    action: string,
+    customerId: number | null,
+    detail: Record<string, unknown>,
+  ): Promise<void> {
+    const log = new OperationLogEntity();
+    log.userId = userId;
+    log.action = action;
+    log.target = 'customer';
+    log.bizType = 'CALL';
+    log.bizId = customerId;
+    log.detail = detail;
+    await this.logs.save(log);
+  }
+}
+
+export { TOKEN_TTL_MS, SNAPSHOT_RETENTION_MS };

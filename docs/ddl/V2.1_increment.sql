@@ -1,0 +1,196 @@
+-- =============================================================================
+-- docs/ddl/V2.1_increment.sql
+-- KeiMai CRM V2.1 / V2.1.1 / V2.1.2 全部 DDL 的**执行顺序索引**。
+--
+-- 本文件是索引视图，不重复粘贴各脚本正文（正文只有一份，位于
+-- apps/api/src/migrations/）。执行器请按下面顺序用 mysql 客户端逐个 source：
+--
+--   mysql --default-character-set=utf8mb4 -h <master> -u <user> -p <db> \
+--     < apps/api/src/migrations/V2.1__create_increment_tables.sql
+--   ... 依次执行 MIGRATION_EXECUTION_ORDER 中的 11 个 forward 脚本 ...
+--
+-- 唯一顺序来源：apps/api/src/config/database.config.ts 的 MIGRATION_FILES /
+-- MIGRATION_EXECUTION_ORDER。本文件与其保持一致，无循环依赖。
+--
+-- 前置：V1.0 基线表由 deploy/mysql/init/00_v1_baseline.sql 创建（见 §16.1）；
+--       本文件的 11 个 forward 脚本在其之后执行；基线不进入 MIGRATION_EXECUTION_ORDER。
+-- 时区：全部脚本 SET time_zone='+08:00'；容器注入 TZ=Asia/Shanghai。
+-- 规范：零物理外键；全部新列 ADD COLUMN ... DEFAULT；中文 COMMENT；
+--       大表加索引 ALGORITHM=INPLACE, LOCK=NONE。
+-- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- 执行顺序总表
+-- -----------------------------------------------------------------------------
+-- | 序 | 文件 | 内容 | 依赖 | 正向执行 |
+-- |----|------|------|------|----------|
+-- |  1 | V2.1__create_increment_tables.sql       | V2.1 新增表 + 只读基线触发器 | 无 | 是 |
+-- |  2 | V2.1__alter_v1_tables.sql               | V1.0 表增量与索引 | 1 | 是 |
+-- |  3 | V2.1__seed_enums_and_config.sql         | sys_config 18 个 CFG_* 种子 | 1 | 是 |
+-- |  4 | V2.1.1__alter_tpl_template.sql          | tpl_template 分层 + 部分唯一索引 | 2 | 是 |
+-- |  5 | V2.1.1__create_template_tables.sql      | 模板 5 张新表 | 4 | 是 |
+-- |  6 | V2.1.1__migrate_v1_templates.sql        | 三条存量模板无损迁移 | 4,5 | 是 |
+-- |  7 | V2.1.1__rollback_v1_templates.sql       | 迁移回滚（演练用） | 6 | 否 |
+-- |  8 | V2.1.1__seed_templates.sql              | 模板 CFG_* 种子 | 3,5 | 是 |
+-- |  9 | V2.1.2__perf_user_scope.sql             | R-A USER 作用域 + 三列快照 | 1,3 | 是 |
+-- | 10 | V2.1.2__alter_tpl_transfer.sql          | R-D 移交字段 + action 扩展 | 4,5 | 是 |
+-- | 11 | V2.1.2__seed_defaults.sql               | R-B 废止三键 / R-E 软提醒开关 | 3 | 是 |
+-- | 12 | V2.1.3__customer_company_profile.sql    | customer 工商档案 4 列（企查查模板） | 2 | 是 |
+
+-- -----------------------------------------------------------------------------
+-- source: apps/api/src/migrations/V2.1__create_increment_tables.sql
+-- 内容：sys_config、threshold_config、threshold_change_log、call_token_ledger、
+--       call_session、call_review、unclaimed_call、customer_invalid_touch、
+--       pool_return_record、pool_cooldown、manual_ticket、customer_ownership_log、
+--       customer_system_tag、tag_dictionary、customer_biz_tag、follow_up、
+--       performance_rule、performance_result、performance_recalc_log、
+--       performance_adjustment、export_request、export_task、export_audit、
+--       dashboard_daily_snapshot；以及 trg_perf_rule_valid_seconds_readonly 触发器。
+-- 要点：completion_rate DECIMAL(20,10)；uk_month_sales_version + uk_current；
+--       uk_dedup 唯一；customer_system_tag 无状态/删除/更新字段；
+--       call_token_ledger 固化阈值快照与两个 TTL；V1.0 的 sys_operation_log 不重复建表。
+-- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- source: apps/api/src/migrations/V2.1__alter_v1_tables.sql
+-- 内容：sys_user（三角色注释 + supervisor_id/dept_id/min_app_version + 索引）、
+--       customer（独立 pool_status、effective_threshold_sec 只读缓存、
+--       pool_return_seq / month_return_count / last_return_* / last_follow_at /
+--       last_system_tag_id / relation_* 预留 / version 等）、
+--       sys_operation_log（biz_type/biz_id/idx_biz）、sys_notification（type 语义）。
+-- 要点：verification_record 与 task **零 ALTER**；tpl_template 不在此脚本改动。
+-- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- source: apps/api/src/migrations/V2.1__seed_enums_and_config.sql
+-- 内容：18 个 CFG_* 键（L2 默认 30、冷却 24、抢领 200、标签 5、令牌 300s/30d、
+--       导出频次 5/2/12 月/24h、待认领 24h、最低版本 2.1.0、
+--       SUPERVISOR_L3 TRUE、明文导出 FALSE、USER 作用域 TRUE、
+--       GLOBAL 月 660 / 日 30、软提醒 FALSE）。
+-- 要点：不含 L1 出厂常量，不含 R-B 废止的三个回流键。
+-- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- source: apps/api/src/migrations/V2.1.1__alter_tpl_template.sql
+-- 内容：废止 V1.0 按 type 全局唯一的旧索引（元数据定位 DROP）、
+--       ADD COLUMN scope / `partition` / partition_key / owner_id / title /
+--       is_system_default / status / deleted_at / force_offline_* / version /
+--       created_* / relation_* / transfer_* 等；
+--       生成列 sys_default_guard + uk_sys_default_per_type 保证公共域每类恰 1 条默认行。
+-- 要点：原五列 id/type/content/updated_by/updated_at 零改写；读写按 id 定位。
+-- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- source: apps/api/src/migrations/V2.1.1__create_template_tables.sql
+-- 内容：tpl_attachment（含 magic_number_verified / object_key / owner_snapshot /
+--       scope_snapshot）、tpl_favorite（仅三列）、tpl_change_log、
+--       tpl_private_access_grant、tpl_template_migration_snapshot，共 5 张。
+-- 要点：无任何浏览行为表 / 事件 / 埋点；只读访问不写业务表。
+-- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- source: apps/api/src/migrations/V2.1.1__migrate_v1_templates.sql
+-- 内容：迁移前快照 + 幂等守卫 + 正文哈希强校验 + 三类无损转
+--       PUBLIC+GLOBAL+is_system_default=1+ENABLED + 双写留痕。
+-- 要点：校验 A/B/C/D 见脚本末尾；内容、更新人、更新时间逐字未改。
+-- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- source: apps/api/src/migrations/V2.1.1__rollback_v1_templates.sql
+-- 内容：定义 km_rollback_v1_templates 过程，还原三条分层字段、双写回滚留痕、
+--       复位幂等标记；快照表与所有新增列保留。
+-- 要点：**forward=false**，不参与正向执行；仅在回滚演练时由 DBA 手工 CALL。
+-- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- source: apps/api/src/migrations/V2.1.1__seed_templates.sql
+-- 内容：13 个模板相关 CFG_* 种子。
+-- 要点：已知键只刷新说明文案，不覆盖 config_value，避免重置迁移标记。
+-- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- source: apps/api/src/migrations/V2.1.2__perf_user_scope.sql
+-- 内容：R-A 启用 USER 行（monthly_target / daily_target 可写且可空）、
+--       performance_result 增 rule_scope_snapshot / monthly_target_used /
+--       daily_target_snapshot 三列、GLOBAL 规则种子、双算例注释。
+-- 要点：优先级 USER 显式月目标 > USER 日目标 x22 > GLOBAL 月目标；
+--       500/660 -> 7575.76；400/440 -> 9090.91；CONFIRMED/PAID 永不重算。
+-- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- source: apps/api/src/migrations/V2.1.2__alter_tpl_transfer.sql
+-- 内容：R-D 移交留痕字段（origin_owner_id / assignee_role / confirm_token_digest /
+--       transfer_reason / transfer_batch_no / assigned_at）、
+--       tpl_change_log.action 扩 OWNERSHIP_TRANSFER / ASSIGN / PUBLISH。
+-- 要点：复用 version 乐观锁 + DTO confirmToken，不新增独立表；模板与附件零删除。
+-- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- source: apps/api/src/migrations/V2.1.2__seed_defaults.sql
+-- 内容：R-B DELETE 三个废止回流键；R-E 增 CFG_FOLLOWUP_HARD_GATE_ENABLED=FALSE；
+--       R-A 键幂等收敛。
+-- 要点：24h 冷却为唯一防刷；超限升级事件不在事件目录中。
+-- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- source: apps/api/src/migrations/V2.1.3__customer_company_profile.sql
+-- 内容：customer 增 establish_date / registered_address / registered_zip /
+--       more_phones 四列（企查查高级搜索导出模板对齐）。
+-- 要点：全部 ADD COLUMN ... DEFAULT NULL，零回填、零物理外键；
+--       registered_zip 用 VARCHAR(16) 保留前导 0；more_phones 原样保留「-」或多号码。
+-- -----------------------------------------------------------------------------
+
+-- =============================================================================
+-- 迁移后统一验证查询（人工 / QA 执行，不属于正向脚本）
+-- =============================================================================
+-- V-01 全表无物理外键（检查参照完整性约束元数据）：
+--   SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS
+--    WHERE CONSTRAINT_SCHEMA = DATABASE();
+--   -- 期望 0
+--
+-- V-02 完成率精度与不可逆唯一键：
+--   SHOW CREATE TABLE performance_result;  -- DECIMAL(20,10) / uk_month_sales_version / uk_current
+--
+-- V-03 公共域每类恰 1 条默认行：
+--   SELECT type, COUNT(*) FROM tpl_template
+--    WHERE scope='PUBLIC' AND `partition`='GLOBAL' AND is_system_default=1
+--      AND status='ENABLED' AND owner_id IS NULL GROUP BY type;
+--   -- 期望 VERIFY / INTRO / INTENT 各 1 行
+--
+-- V-04 V1.0 三条模板逐字无损：
+--   SELECT s.template_id,
+--          (SHA2(t.content,256)=s.content_hash) AS content_identical,
+--          (t.updated_by <=> s.updated_by) AS updater_identical,
+--          (t.updated_at <=> s.updated_at) AS updatetime_identical
+--     FROM tpl_template_migration_snapshot s JOIN tpl_template t ON t.id=s.template_id
+--    WHERE s.batch_no='TPL-V1-MIG-20261112-001';
+--   -- 期望 3 行且三列全为 1
+--
+-- V-05 废止键清零：
+--   SELECT COUNT(*) FROM sys_config
+--    WHERE config_key IN ('CFG_RETURN_N','CFG_TOUCH_DEBOUNCE_MIN','CFG_RETURN_LIMIT_MONTH');
+--   -- 期望 0
+--
+-- V-06 关键配置齐全：
+--   SELECT config_key, config_value FROM sys_config
+--    WHERE scope='GLOBAL' AND scope_id=0 ORDER BY config_key;
+--   -- 与 packages/shared/src/constants/defaults.constant.ts 的 DEFAULT_CONFIG 对齐
+--
+-- V-07 收藏表仅三列：
+--   SELECT COLUMN_NAME FROM information_schema.COLUMNS
+--    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='tpl_favorite' ORDER BY ORDINAL_POSITION;
+--   -- 期望 user_id / template_id / created_at
+--
+-- V-08 系统标签无状态/删除/更新字段：
+--   SELECT COLUMN_NAME FROM information_schema.COLUMNS
+--    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='customer_system_tag'
+--      AND (COLUMN_NAME='status' OR COLUMN_NAME='is_deleted' OR COLUMN_NAME LIKE 'updated%');
+--   -- 期望 0 行
+--
+-- V-09 V1.0 兼容：
+--   SHOW CREATE TABLE verification_record; SHOW CREATE TABLE task;
+--   -- 与 V1.0 第 8 章定义一致（零 ALTER）
+
+-- =============================================================================
+-- 本轮如实声明：以上脚本仅为 SQL 源码，**未在任何 MySQL 实例上执行**。
+-- =============================================================================

@@ -1,0 +1,5 @@
+# KeiMai CRM monorepo workspace definition.
+# Only TypeScript packages participate; the Android project is a standalone Gradle build.
+packages:
+  - 'apps/*'
+  - 'packages/*'

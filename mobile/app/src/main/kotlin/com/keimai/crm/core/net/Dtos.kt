@@ -1,0 +1,223 @@
+package com.keimai.crm.core.net
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+
+// ---------------------------------------------------------------- 认证
+
+@Serializable
+data class LoginRequest(val account: String, val password: String)
+
+@Serializable
+data class RefreshRequest(val refreshToken: String)
+
+@Serializable
+data class UserDto(
+    val id: Long,
+    val account: String,
+    val role: String,
+)
+
+@Serializable
+data class LoginResponse(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresIn: Long,
+    val user: UserDto,
+)
+
+/**
+ * 报文签名 nonce。
+ * sessionSalt 服务端当前未下发（issues/007）；端侧按约定派生，字段保留以便服务端补齐后零改动接入。
+ */
+@Serializable
+data class NonceResponse(
+    val nonce: String,
+    val info: String,
+    val issuedAt: String,
+    val sessionSalt: String? = null,
+)
+
+// ---------------------------------------------------------------- 客户
+
+@Serializable
+data class CustomerListItemDto(
+    val id: Long,
+    val name: String,
+    val phoneMask: String,
+    val ownerId: Long? = null,
+    val ownerName: String? = null,
+    val poolStatus: String = "",
+    val status: String = "",
+    val version: Int = 0,
+)
+
+@Serializable
+data class CustomerDetailDto(
+    val id: Long,
+    val name: String,
+    val phoneMask: String,
+    val ownerId: Long? = null,
+    val ownerName: String? = null,
+    val poolStatus: String = "",
+    val status: String = "",
+    val version: Int = 0,
+    val wechatId: String? = null,
+    val remark: String = "",
+    val company: String? = null,
+    val title: String? = null,
+    val source: String? = null,
+    /** 仅 ADMIN 为明文；SALES 恒 null —— 拨号号码走 /calls/token 一次性下发。 */
+    val phonePlain: String? = null,
+    val establishDate: String? = null,
+    val registeredAddress: String? = null,
+    val registeredZip: String? = null,
+    val morePhones: String? = null,
+)
+
+@Serializable
+data class TrajectoryDto(
+    val at: String,
+    val action: String,
+    val actorId: Long? = null,
+    val detail: JsonObject? = null,
+)
+
+@Serializable
+data class CustomerClaimRequest(val version: Int)
+
+@Serializable
+data class CustomerActionDto(
+    val customerId: Long,
+    val ownerId: Long? = null,
+    val version: Int,
+    val poolStatus: String = "",
+    val action: String = "",
+)
+
+// ---------------------------------------------------------------- 通话
+
+/**
+ * 签发令牌请求。
+ * 不再传 phoneHash：服务端以 customer.phone_hash 为权威，响应里下发权威值。
+ */
+@Serializable
+data class CallTokenRequest(
+    val customerId: Long,
+    val appVersion: String,
+    val deviceId: String,
+    val clientRequestId: String,
+)
+
+@Serializable
+data class CallTokenResponse(
+    val callToken: String,
+    /** 拨号用明文号码，仅内存使用，禁止落盘。 */
+    val phone: String,
+    /** 权威盲索引，上报必须原样回带。 */
+    val phoneHash: String,
+    val thresholdSnapshotSec: Int,
+    val thresholdLevel: String,
+    val issuedAt: String,
+    val activeExpiresAt: String,
+    val snapshotRetainUntil: String,
+    val salesNameSnapshot: String,
+)
+
+/** 上报请求：24 字段，字段名与顺序同服务端 callReportSchema。 */
+@Serializable
+data class CallReportRequest(
+    val callToken: String,
+    val salesId: Long,
+    val customerId: Long?,
+    val phoneHash: String,
+    val callDateMs: Long,
+    val durationSec: Int,
+    val direction: String,
+    val dataSource: String,
+    val deviceId: String,
+    val offline: Boolean,
+    val dialAt: String,
+    val belongMonth: String,
+    val thresholdSnapshotSec: Int,
+    val thresholdLevel: String,
+    val thresholdIssuedAt: String,
+    val confidence: String,
+    val reviewStatus: String,
+    val queueType: String,
+    val reasonCode: String?,
+    val isCountedPerformance: Boolean,
+    val dedupKey: String,
+    val checksum: String,
+    val reportedAt: String,
+    val appVersion: String,
+    val clientRequestId: String,
+)
+
+@Serializable
+data class CallReportResponse(
+    val callSessionId: Long,
+    val isValid: Boolean,
+    val thresholdSnapshotSec: Int,
+    val thresholdLevel: String,
+    val belongMonth: String,
+    val isDuplicate: Boolean,
+)
+
+/** GET /calls 返回 call_session 实体行；isValid / isCountedPerformance / ownershipValid 是 tinyint(0/1)。 */
+@Serializable
+data class CallSessionDto(
+    val id: Long,
+    val callToken: String = "",
+    val customerId: Long? = null,
+    val salesId: Long = 0,
+    val phoneHash: String = "",
+    val direction: String = "",
+    val dialAt: String = "",
+    val callDateMs: Long = 0,
+    val durationSec: Int = 0,
+    val isValid: Int = 0,
+    val thresholdSnapshotSec: Int = 0,
+    val thresholdLevel: String = "",
+    val belongMonth: String = "",
+    val reasonCode: String? = null,
+    val queueType: String = "",
+    val dataSource: String = "",
+    val confidence: String = "",
+    val reviewStatus: String = "",
+    val isCountedPerformance: Int = 0,
+    val ownershipValid: Int = 0,
+    val dedupKey: String = "",
+    val reportedAt: String = "",
+    val appVersion: String? = null,
+    val deviceId: String? = null,
+)
+
+// ---------------------------------------------------------------- 绩效 / 阈值
+
+/** GET /performance/my；decimal 列在 JSON 里是字符串。 */
+@Serializable
+data class PerformanceResultDto(
+    val id: Long = 0,
+    val month: String = "",
+    val salesId: Long = 0,
+    val version: Int = 1,
+    val isCurrent: Int = 1,
+    val validCalls: Int = 0,
+    val monthlyTarget: Int = 0,
+    val completionRate: String = "0",
+    val payableAmount: String = "0",
+    val salaryAmount: String = "0",
+    val status: String = "",
+    val monthlyTargetUsed: Int = 0,
+    val dailyTargetSnapshot: Int = 0,
+)
+
+@Serializable
+data class EffectiveThresholdDto(
+    val sec: Int,
+    val level: String,
+    val configId: Long? = null,
+    val effectiveFrom: String = "",
+    val readOnlyCache: Boolean = true,
+)

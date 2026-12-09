@@ -1,0 +1,366 @@
+# KeiMai CRM · 第一期轻量单机版编排（2C4G / 8 服务 / 3 卷）
+# 设计依据：系统设计_核心业务闭环.md §16 + 第一期轻量单机版裁决。
+# 网络边界：仅 nginx 发布 443；MySQL / Redis / MinIO / API / WS 只 expose，不出公网。
+# 每容器注入 TZ=Asia/Shanghai。第二期多实例、第三期监控三件套均不在本文件内。
+
+x-tz: &tz
+  TZ: Asia/Shanghai
+
+x-mysql-common: &mysql-common
+  image: mysql:8.0
+  restart: unless-stopped
+  environment:
+    <<: *tz
+    MYSQL_DATABASE: ${DB_NAME:-keimai}
+    MYSQL_USER: ${DB_USER:-keimai}
+    MYSQL_PASSWORD: ${DB_PASSWORD:-CHANGE_ME}
+    MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-CHANGE_ME}
+    TZ: Asia/Shanghai
+  healthcheck:
+    test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 -uroot --silent"]
+    interval: 10s
+    timeout: 5s
+    retries: 12
+  networks:
+    - intranet
+
+x-api-common: &api-common
+  image: keimai/api:2.1.0
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+  restart: unless-stopped
+  environment:
+    <<: *tz
+    NODE_ENV: production
+    TZ: Asia/Shanghai
+    DEPLOY_MODE: ${DEPLOY_MODE:-single}
+    # 应用运行必需（jwt.config.ts assertSecretsPresent 强校验）
+    APP_PORT: ${APP_PORT:-3000}
+    APP_GLOBAL_PREFIX: ${APP_GLOBAL_PREFIX:-/api}
+    APP_MIN_VERSION: ${APP_MIN_VERSION:-2.1.0}
+    JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET 必须在 .env 设置}
+    JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET 必须在 .env 设置}
+    JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-2h}
+    JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-7d}
+    AES_KEY: ${AES_KEY:?AES_KEY 必须在 .env 设置}
+    HMAC_KEY: ${HMAC_KEY:?HMAC_KEY 必须在 .env 设置}
+    KMS_KEY_ID: ${KMS_KEY_ID:-keimai-kms}
+    METRICS_ENABLED: ${METRICS_ENABLED:-false}
+    DB_MASTER_HOST: mysql-master
+    DB_MASTER_PORT: ${DB_MASTER_PORT:-3306}
+    DB_NAME: ${DB_NAME:-keimai}
+    DB_USER: ${DB_USER:-keimai}
+    DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD 必须在 .env 设置}
+    DB_POOL_LIMIT: ${DB_POOL_LIMIT:-8}
+    DB_TIME_ZONE: ${DB_TIME_ZONE:-+08:00}
+    REDIS_HOST: redis-master
+    REDIS_PORT: "6379"
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 必须在 .env 设置}
+    REDIS_EVENT_CHANNEL: ${REDIS_EVENT_CHANNEL:-km:events}
+    MINIO_ENDPOINT: http://minio-1:9000
+    MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+    MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+    MINIO_BUCKET_IMPORT: ${MINIO_BUCKET_IMPORT:-keimai-import}
+    MINIO_BUCKET_EVIDENCE: ${MINIO_BUCKET_EVIDENCE:-keimai-evidence}
+    MINIO_BUCKET_EXPORT: ${MINIO_BUCKET_EXPORT:-keimai-export}
+    MINIO_BUCKET_TEMPLATE: ${MINIO_BUCKET_TEMPLATE:-keimai-template}
+  depends_on:
+    mysql-master:
+      condition: service_healthy
+  networks:
+    - intranet
+
+services:
+  # ---------------- MySQL 8 单实例 ----------------
+  mysql-master:
+    <<: *mysql-common
+    container_name: keimai-mysql-master
+    command:
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      # 第二期复制预备：binlog 保留 7 天；单实例无从库不产生半同步等待。
+      - --binlog-expire-logs-seconds=604800
+      # 2C4G 内存上限约束（避免 InnoDB 默认缓冲池过大触发 OOM）。
+      - --innodb-buffer-pool-size=512M
+      - --default-time-zone=+08:00
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    mem_limit: 768m
+    volumes:
+      - mysql-master-data:/var/lib/mysql
+      # D-A：两个挂载点互为平级、互不包含；父挂载 :ro 不会让 entrypoint 创建目录失败。
+      - ./deploy/mysql/init:/docker-entrypoint-initdb.d:ro
+      - ./apps/api/src/migrations:/docker-entrypoint-initdb.d-migrations:ro
+    expose:
+      - "3306"
+    # §16.3.4 C6/C7 fail-closed（**第一期不可退**）：ping + 37 表逐名命中
+    # + 台账 km_schema_migration DONE = 12（1 基线 + 11 forward）。
+    # 半同步段已按第一期裁决移除（无 ACK 从库会每次写等 3s 后降级）。
+    # 硬闸门整段落同一条 CMD-SHELL：失败 → unhealthy → api/ws/scheduler 的
+    # depends_on{service_healthy} 阻断启动 → 半迁移库不可能被应用连接。
+    # start_period 300s：初始化期临时 server --skip-networking，探活失败不计次。
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          set -e
+          export MYSQL_PWD="$$MYSQL_ROOT_PASSWORD"
+          db="$${MYSQL_DATABASE:-keimai}"
+          mysqladmin ping -h 127.0.0.1 -uroot --silent
+          expect="sys_user customer task verification_record tpl_template sys_notification sys_operation_log sys_config threshold_config threshold_change_log call_token_ledger call_session call_review unclaimed_call customer_invalid_touch pool_return_record pool_cooldown manual_ticket customer_ownership_log customer_system_tag tag_dictionary customer_biz_tag follow_up performance_rule performance_result performance_recalc_log performance_adjustment export_request export_task export_audit dashboard_daily_snapshot tpl_attachment tpl_favorite tpl_change_log tpl_private_access_grant tpl_template_migration_snapshot km_schema_migration"
+          present="$$(mysql -h 127.0.0.1 -uroot -D "$$db" --batch --skip-column-names -e "SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE';" | tr '\n' ' ')"
+          missing=""
+          for t in $$expect; do
+            case " $$present " in *" $$t "*) ;; *) missing="$$missing $$t" ;; esac
+          done
+          if [ -n "$$missing" ]; then echo "KM_HEALTH: KM_MIGRATE_INCOMPLETE missing tables:$$missing (expected 36 business tables + km_schema_migration ledger)"; exit 1; fi
+          led=$$(mysql -h 127.0.0.1 -uroot -D "$$db" --batch --skip-column-names -e "SELECT COUNT(*) FROM km_schema_migration WHERE status='DONE'" || echo -1)
+          if [ "$$led" != "12" ]; then notdone=$$(mysql -h 127.0.0.1 -uroot -D "$$db" --batch --skip-column-names -e "SELECT IFNULL(GROUP_CONCAT(script_name ORDER BY id SEPARATOR ','),'(none)') FROM km_schema_migration WHERE status<>'DONE'" || echo "(unavailable)"); echo "KM_HEALTH: KM_MIGRATE_INCOMPLETE ledger_done=$$led expected=12 not_done=$$notdone"; exit 1; fi
+          exit 0
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 300s
+
+  # ---------------- Redis 7 单实例 ----------------
+  redis-master:
+    image: redis:7.2-alpine
+    restart: unless-stopped
+    environment:
+      <<: *tz
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-CHANGE_ME}", "--appendonly", "yes", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
+    mem_limit: 128m
+    volumes:
+      - redis-master-data:/data
+    expose:
+      - "6379"
+    networks:
+      - intranet
+
+  # ---------------- MinIO 单节点 + 4 bucket ----------------
+  minio-1:
+    image: minio/minio:RELEASE.2024-06-13T22-53-53Z
+    restart: unless-stopped
+    environment:
+      <<: *tz
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-CHANGE_ME}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-CHANGE_ME}
+    command: ["server", "/data", "--console-address", ":9001"]
+    mem_limit: 320m
+    volumes:
+      - minio-1-data:/data
+    expose:
+      - "9000"
+      - "9001"
+    networks:
+      - intranet
+
+  minio-bootstrap:
+    image: minio/mc:RELEASE.2024-06-12T14-09-53Z
+    restart: "no"
+    environment:
+      <<: *tz
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-CHANGE_ME}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-CHANGE_ME}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until mc alias set km http://minio-1:9000 "$${MINIO_ACCESS_KEY:-CHANGE_ME}" "$${MINIO_SECRET_KEY:-CHANGE_ME}"; do sleep 2; done
+        for b in keimai-import keimai-evidence keimai-export keimai-template; do mc mb --ignore-existing "km/$$b"; done
+        mc anonymous set none km/keimai-template
+    mem_limit: 128m
+    depends_on:
+      - minio-1
+    networks:
+      - intranet
+
+  # ---------------- 无状态应用层（单实例各一） ----------------
+  api-1:
+    <<: *api-common
+    container_name: keimai-api-1
+    # 显式重声明完整 environment（YAML merge 下 environment 是替换而非合并）。
+    environment:
+      <<: *tz
+      NODE_ENV: production
+      TZ: Asia/Shanghai
+      DEPLOY_MODE: ${DEPLOY_MODE:-single}
+      APP_PORT: 3000
+      APP_GLOBAL_PREFIX: ${APP_GLOBAL_PREFIX:-/api}
+      APP_MIN_VERSION: ${APP_MIN_VERSION:-2.1.0}
+      ROLE_TAG: api
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET 必须在 .env 设置}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET 必须在 .env 设置}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-2h}
+      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-7d}
+      AES_KEY: ${AES_KEY:?AES_KEY 必须在 .env 设置}
+      HMAC_KEY: ${HMAC_KEY:?HMAC_KEY 必须在 .env 设置}
+      KMS_KEY_ID: ${KMS_KEY_ID:-keimai-kms}
+      METRICS_ENABLED: ${METRICS_ENABLED:-false}
+      DB_MASTER_HOST: mysql-master
+      DB_MASTER_PORT: ${DB_MASTER_PORT:-3306}
+      DB_NAME: ${DB_NAME:-keimai}
+      DB_USER: ${DB_USER:-keimai}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD 必须在 .env 设置}
+      DB_POOL_LIMIT: ${DB_POOL_LIMIT:-8}
+      DB_TIME_ZONE: ${DB_TIME_ZONE:-+08:00}
+      REDIS_HOST: redis-master
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 必须在 .env 设置}
+      REDIS_EVENT_CHANNEL: ${REDIS_EVENT_CHANNEL:-km:events}
+      MINIO_ENDPOINT: http://minio-1:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      MINIO_BUCKET_IMPORT: ${MINIO_BUCKET_IMPORT:-keimai-import}
+      MINIO_BUCKET_EVIDENCE: ${MINIO_BUCKET_EVIDENCE:-keimai-evidence}
+      MINIO_BUCKET_EXPORT: ${MINIO_BUCKET_EXPORT:-keimai-export}
+      MINIO_BUCKET_TEMPLATE: ${MINIO_BUCKET_TEMPLATE:-keimai-template}
+    mem_limit: 256m
+    expose:
+      - "3000"
+    networks:
+      # API 层同时接 dmz 与 intranet：
+      #   · nginx 在两个网络上都有地址，Docker DNS 对 api-1 返回两个 A 记录，
+      #     nginx 无论解析到哪个都能连通（否则必然 502）。
+      #   · API 端口只 expose、不发布到宿主机，外网无法直连容器端口；
+      #     数据面（MySQL/Redis/MinIO）仍严格只存在于 intranet。
+      - dmz
+      - intranet
+
+  ws-1:
+    <<: *api-common
+    container_name: keimai-ws-1
+    # 显式重声明完整 environment（YAML merge 下 environment 是替换而非合并）。
+    environment:
+      <<: *tz
+      NODE_ENV: production
+      TZ: Asia/Shanghai
+      DEPLOY_MODE: ${DEPLOY_MODE:-single}
+      APP_PORT: 3001
+      APP_GLOBAL_PREFIX: ${APP_GLOBAL_PREFIX:-/api}
+      APP_MIN_VERSION: ${APP_MIN_VERSION:-2.1.0}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET 必须在 .env 设置}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET 必须在 .env 设置}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-2h}
+      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-7d}
+      AES_KEY: ${AES_KEY:?AES_KEY 必须在 .env 设置}
+      HMAC_KEY: ${HMAC_KEY:?HMAC_KEY 必须在 .env 设置}
+      KMS_KEY_ID: ${KMS_KEY_ID:-keimai-kms}
+      METRICS_ENABLED: "false"
+      DB_MASTER_HOST: mysql-master
+      DB_MASTER_PORT: ${DB_MASTER_PORT:-3306}
+      DB_NAME: ${DB_NAME:-keimai}
+      DB_USER: ${DB_USER:-keimai}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD 必须在 .env 设置}
+      DB_POOL_LIMIT: ${DB_POOL_LIMIT:-8}
+      DB_TIME_ZONE: ${DB_TIME_ZONE:-+08:00}
+      REDIS_HOST: redis-master
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 必须在 .env 设置}
+      REDIS_EVENT_CHANNEL: ${REDIS_EVENT_CHANNEL:-km:events}
+      MINIO_ENDPOINT: http://minio-1:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      MINIO_BUCKET_IMPORT: ${MINIO_BUCKET_IMPORT:-keimai-import}
+      MINIO_BUCKET_EVIDENCE: ${MINIO_BUCKET_EVIDENCE:-keimai-evidence}
+      MINIO_BUCKET_EXPORT: ${MINIO_BUCKET_EXPORT:-keimai-export}
+      MINIO_BUCKET_TEMPLATE: ${MINIO_BUCKET_TEMPLATE:-keimai-template}
+      WS_PORT: 3001
+      ROLE_TAG: ws
+    mem_limit: 256m
+    expose:
+      - "3001"
+    networks:
+      # 同 api-1：双网络以避免 nginx upstream 解析到错误地址。
+      - dmz
+      - intranet
+
+  scheduler:
+    <<: *api-common
+    container_name: keimai-scheduler
+    # 复用 api-common 的完整 environment（含 JWT/AES/HMAC 密钥）。
+    # 仅覆盖端口与角色标记；YAML merge 下 environment 需整体重声明，故显式列出。
+    environment:
+      <<: *tz
+      NODE_ENV: production
+      TZ: Asia/Shanghai
+      DEPLOY_MODE: ${DEPLOY_MODE:-single}
+      APP_PORT: 3002
+      APP_GLOBAL_PREFIX: ${APP_GLOBAL_PREFIX:-/api}
+      APP_MIN_VERSION: ${APP_MIN_VERSION:-2.1.0}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET 必须在 .env 设置}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET 必须在 .env 设置}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-2h}
+      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-7d}
+      AES_KEY: ${AES_KEY:?AES_KEY 必须在 .env 设置}
+      HMAC_KEY: ${HMAC_KEY:?HMAC_KEY 必须在 .env 设置}
+      KMS_KEY_ID: ${KMS_KEY_ID:-keimai-kms}
+      METRICS_ENABLED: "false"
+      DB_MASTER_HOST: mysql-master
+      DB_MASTER_PORT: ${DB_MASTER_PORT:-3306}
+      DB_NAME: ${DB_NAME:-keimai}
+      DB_USER: ${DB_USER:-keimai}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD 必须在 .env 设置}
+      DB_POOL_LIMIT: ${DB_POOL_LIMIT:-8}
+      DB_TIME_ZONE: ${DB_TIME_ZONE:-+08:00}
+      REDIS_HOST: redis-master
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 必须在 .env 设置}
+      REDIS_EVENT_CHANNEL: ${REDIS_EVENT_CHANNEL:-km:events}
+      MINIO_ENDPOINT: http://minio-1:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      MINIO_BUCKET_IMPORT: ${MINIO_BUCKET_IMPORT:-keimai-import}
+      MINIO_BUCKET_EVIDENCE: ${MINIO_BUCKET_EVIDENCE:-keimai-evidence}
+      MINIO_BUCKET_EXPORT: ${MINIO_BUCKET_EXPORT:-keimai-export}
+      MINIO_BUCKET_TEMPLATE: ${MINIO_BUCKET_TEMPLATE:-keimai-template}
+      SCHEDULER_PORT: 3002
+      ROLE_TAG: scheduler
+    # 无独立 scheduler/main.js 产物：SchedulerModule 已在 AppModule 装配，
+    # 由镜像默认 CMD（node apps/api/dist/main.js）统一启动，定时任务随应用执行。
+    mem_limit: 192m
+    expose:
+      - "3002"
+
+  # ---------------- DMZ：唯一发布端口 ----------------
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    environment:
+      <<: *tz
+    ports:
+      # 方案B（宿主机 nginx 共存）：容器内 nginx 纯 HTTP 80，只绑宿主机回环 8443，
+      # 不占公网 443；由宿主机 nginx 在 443 终止 TLS 后反代到 http://127.0.0.1:8443。
+      # 若宿主机无 nginx 占用 443，可改回 "443:443" 并恢复 nginx.single.conf 的 listen 443 ssl。
+      - "127.0.0.1:8443:80"
+    volumes:
+      # 第一期单实例专用配置：upstream 只含 api-1 / ws-1，避免不存在的 DNS 导致启动失败。
+      - ./deploy/nginx/nginx.single.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/nginx/tls:/etc/nginx/tls:ro
+      - ./apps/admin/dist:/usr/share/nginx/html:ro
+    mem_limit: 64m
+    depends_on:
+      - api-1
+      - ws-1
+    networks:
+      # nginx 需要两个网络：
+      #   dmz     —— published port（127.0.0.1:8443）只能经由非 internal 网络发布，
+      #              internal 网络上的 published port 不会生效（8443 不会监听）。
+      #   intranet —— 访问 MySQL/Redis/MinIO 等内网数据面。
+      - dmz
+      - intranet
+
+networks:
+  dmz:
+    driver: bridge
+  intranet:
+    driver: bridge
+    internal: true
+
+volumes:
+  mysql-master-data:
+  redis-master-data:
+  minio-1-data:

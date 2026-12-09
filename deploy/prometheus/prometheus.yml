@@ -1,0 +1,71 @@
+# Prometheus scrape config for the self-hosted KeiMai CRM intranet.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+  external_labels:
+    system: keimai-crm
+    timezone: Asia/Shanghai
+
+# alert rules are supplied by the operations team in a later phase;
+# the base config stays valid without them.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager:9093
+
+scrape_configs:
+  - job_name: keimai-api
+    metrics_path: /api/v1/metrics
+    static_configs:
+      - targets:
+          - api-1:3000
+          - api-2:3000
+
+  - job_name: keimai-ws
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - ws-1:3001
+          - ws-2:3001
+
+  - job_name: keimai-scheduler
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - scheduler:3002
+
+  - job_name: keimai-mysql
+    static_configs:
+      - targets:
+          - mysql-master:9104
+          - mysql-replica-1:9104
+          - mysql-replica-2:9104
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: 'mysql-master:.*'
+        target_label: role
+        replacement: master
+      - source_labels: [__address__]
+        regex: 'mysql-replica.*:.*'
+        target_label: role
+        replacement: replica
+
+  - job_name: keimai-redis
+    static_configs:
+      - targets:
+          - redis-master:9121
+          - redis-replica-1:9121
+          - redis-replica-2:9121
+
+  - job_name: keimai-minio
+    metrics_path: /minio/v2/metrics/cluster
+    static_configs:
+      - targets:
+          - minio-1:9000
+          - minio-2:9000
+
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - localhost:9090

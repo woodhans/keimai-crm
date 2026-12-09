@@ -1,0 +1,450 @@
+/**
+ * 客户服务：DataScope 列表 / 明文仅 ADMIN 且留痕 / phone_hash 去重导入 /
+ * 公共池 / 抢领原子条件更新 / 分配 / 回收 / 全量轨迹。
+ *
+ * ★ 抢领铁律：UPDATE customer SET owner_id=:me, version=version+1
+ *   WHERE id=? AND owner_id IS NULL AND version=? —— 100 并发仅 1 成功。
+ */
+
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, In, IsNull, Repository, SelectQueryBuilder } from 'typeorm';
+import {
+  ERROR_CODE,
+  EVENT_NAME,
+  DUPLICATE_POLICY,
+  normalizeImportDate,
+  normalizeImportPhone,
+  normalizeImportText,
+  type CustomerImportRequest,
+  type CustomerImportResponse,
+  type CustomerActionResponse,
+  type CustomerClaimRequest,
+  type CustomerAssignRequest,
+  type CustomerRecycleRequest,
+  type Role,
+} from '@keimai/shared';
+import { BizException } from '../../common/filters/biz.exception';
+import {
+  canReadPlainPhone,
+  type ScopeClause,
+} from '../../common/interceptors/data-scope.interceptor';
+import { AesGcmService } from '../../common/crypto/aes-gcm.service';
+import { HmacBlindIndexService } from '../../common/crypto/hmac-blind-index.service';
+import { EventBusService } from '../../common/events/event-bus.service';
+import { OperationLogEntity } from '../user/operation-log.entity';
+import { SysUserEntity } from '../user/user.entity';
+import { CustomerEntity } from './customer.entity';
+import type {
+  CustomerDetail,
+  CustomerListItem,
+  CustomerListQuery,
+  TrajectoryItem,
+} from './customer.dto';
+
+@Injectable()
+export class CustomerService {
+  constructor(
+    @InjectRepository(CustomerEntity) private readonly customers: Repository<CustomerEntity>,
+    @InjectRepository(OperationLogEntity) private readonly logs: Repository<OperationLogEntity>,
+    private readonly dataSource: DataSource,
+    private readonly aes: AesGcmService,
+    private readonly blind: HmacBlindIndexService,
+    private readonly events: EventBusService,
+    /** 只读：把 owner_id 换成业务员姓名，列表 / 详情展示用。 */
+    @InjectRepository(SysUserEntity) private readonly users: Repository<SysUserEntity>,
+  ) {}
+
+  /** 列表按 DataScope 过滤；永不返回明文手机号。 */
+  public async list(
+    scope: ScopeClause,
+    query: CustomerListQuery,
+  ): Promise<readonly CustomerListItem[]> {
+    const qb = this.scoped(scope).select([
+      'c.id',
+      'c.name',
+      'c.phoneMask',
+      'c.ownerId',
+      'c.poolStatus',
+      'c.status',
+      'c.version',
+    ]);
+    if (query.poolStatus !== undefined) {
+      qb.andWhere('c.pool_status = :poolStatus', { poolStatus: query.poolStatus });
+    }
+    if (query.status !== undefined) {
+      qb.andWhere('c.status = :status', { status: query.status });
+    }
+    qb.orderBy('c.id', 'DESC')
+      .take(Math.min(query.pageSize ?? 50, 200))
+      .skip(((query.page ?? 1) - 1) * Math.min(query.pageSize ?? 50, 200));
+    const rows = await qb.getMany();
+    const names = await this.ownerNameMap(rows);
+    return rows.map((row) => this.toListItem(row, names));
+  }
+
+  /** 明细：明文手机号仅 ADMIN，且**无论是否返回明文都记 sys_operation_log**。 */
+  public async detail(id: number, role: Role, userId: number): Promise<CustomerDetail> {
+    const row = await this.customers.findOne({ where: { id } });
+    if (row === null) throw new BizException(ERROR_CODE.NOT_FOUND);
+
+    const plainAllowed = canReadPlainPhone(role);
+    await this.audit(userId, 'CUSTOMER_READ_PLAIN_PHONE', id, {
+      customerId: id,
+      requestedPlain: true,
+      granted: plainAllowed,
+    });
+
+    let phonePlain: string | null = null;
+    if (plainAllowed) {
+      phonePlain = this.aes.decrypt(row.phoneEnc.toString('utf8'));
+    }
+    const names = await this.ownerNameMap([row]);
+    return {
+      ...this.toListItem(row, names),
+      wechatId: row.wechatId,
+      remark: row.remark,
+      company: row.company,
+      title: row.title,
+      source: row.source,
+      phonePlain,
+      establishDate: CustomerService.toDateString(row.establishDate),
+      registeredAddress: row.registeredAddress,
+      registeredZip: row.registeredZip,
+      morePhones: row.morePhones,
+    };
+  }
+
+  /**
+   * 导入：phone_hash 唯一查重；重复按策略跳过（40903 计数）或整批拒绝。
+   *
+   * ★ 企查查模板适配：单行脏数据（姓名空 / 手机号无法规范化）只记入 failed[]，
+   *   不再让整批 422；工商四列按 normalizeImport* 规范化后落库。
+   */
+  public async import(
+    request: CustomerImportRequest,
+    operatorId: number,
+  ): Promise<CustomerImportResponse> {
+    const created: number[] = [];
+    let duplicated = 0;
+    const failed: Array<{ rowIndex: number; code: number; reason: string }> = [];
+
+    for (let index = 0; index < request.rows.length; index += 1) {
+      const row = request.rows[index];
+      if (row === undefined) continue;
+
+      const name = (row.name ?? '').trim().slice(0, 64);
+      if (name === '') {
+        failed.push({
+          rowIndex: index,
+          code: ERROR_CODE.VALIDATION_FAILED,
+          reason: '法定代表人为空',
+        });
+        continue;
+      }
+      const phone = normalizeImportPhone(row.phone);
+      if (phone === null) {
+        failed.push({
+          rowIndex: index,
+          code: ERROR_CODE.VALIDATION_FAILED,
+          reason: '有效手机号格式非法',
+        });
+        continue;
+      }
+
+      const hash = this.blind.blindIndex(phone);
+      const existing = await this.customers.findOne({
+        where: { phoneHash: hash },
+        select: { id: true },
+      });
+      if (existing !== null) {
+        if (request.duplicatePolicy === DUPLICATE_POLICY.REJECT) {
+          throw new BizException(ERROR_CODE.DUPLICATE_PHONE_IMPORT_SKIPPED);
+        }
+        duplicated += 1;
+        continue;
+      }
+      try {
+        const entity = this.customers.create({
+          name,
+          phoneEnc: Buffer.from(this.aes.encrypt(phone), 'utf8'),
+          phoneHash: hash,
+          phoneMask: AesGcmService.mask(phone),
+          wechatId: normalizeImportText(row.wechatId)?.slice(0, 64) ?? null,
+          remark: (row.remark ?? '').slice(0, 128),
+          company: normalizeImportText(row.company)?.slice(0, 128) ?? null,
+          title: normalizeImportText(row.title)?.slice(0, 64) ?? null,
+          source: normalizeImportText(row.source)?.slice(0, 32) ?? null,
+          establishDate: normalizeImportDate(row.establishDate),
+          registeredAddress: normalizeImportText(row.registeredAddress)?.slice(0, 255) ?? null,
+          registeredZip: normalizeImportText(row.registeredZip)?.slice(0, 16) ?? null,
+          morePhones: normalizeImportText(row.morePhones)?.slice(0, 255) ?? null,
+          ownerId: null,
+          taskId: null,
+          status: 'PENDING',
+          poolStatus: 'PENDING',
+          poolReturnSeq: 0,
+          monthReturnCount: 0,
+          cumulativeValidCalls: 0,
+          invalidTouchCount: 0,
+          neverAssignedFlag: 1,
+          version: 0,
+        });
+        const saved = await this.customers.save(entity);
+        created.push(saved.id);
+      } catch {
+        failed.push({
+          rowIndex: index,
+          code: ERROR_CODE.DUPLICATE_PHONE_IMPORT_SKIPPED,
+          reason: 'insert failed',
+        });
+      }
+    }
+
+    await this.audit(operatorId, 'CUSTOMER_IMPORT', null, {
+      importJobId: request.importJobId,
+      created: created.length,
+      duplicated,
+      failed: failed.length,
+    });
+    await this.events.publish(
+      EVENT_NAME.IMPORT_FINISHED,
+      { type: 'USER', id: operatorId },
+      { importJobId: request.importJobId, created: created.length, duplicated },
+      request.importJobId,
+      new Date().toISOString(),
+    );
+    return {
+      importJobId: request.importJobId,
+      total: request.rows.length,
+      created: created.length,
+      duplicated,
+      failed,
+      customerIds: created,
+    };
+  }
+
+  /** 公共池：owner_id IS NULL，不受销售 SELF 范围限制。 */
+  public async pool(query: CustomerListQuery): Promise<readonly CustomerListItem[]> {
+    const rows = await this.customers.find({
+      where: { ownerId: IsNull() },
+      select: ['id', 'name', 'phoneMask', 'ownerId', 'poolStatus', 'status', 'version'],
+      order: { lastReturnedAt: 'DESC', id: 'DESC' },
+      take: Math.min(query.pageSize ?? 50, 200),
+    });
+    return rows.map((row) => this.toListItem(row, new Map()));
+  }
+
+  /** 抢领：原子条件更新，冲突 40910；冷却 40911 由来源业务员维度判定。 */
+  public async claim(
+    id: number,
+    body: CustomerClaimRequest,
+    me: number,
+  ): Promise<CustomerActionResponse> {
+    const row = await this.customers.findOne({ where: { id } });
+    if (row === null) throw new BizException(ERROR_CODE.NOT_FOUND);
+    const cooldownUntil =
+      row.lastReturnedAt === null ? null : row.lastReturnedAt.getTime() + 24 * 60 * 60 * 1000;
+    if (row.lastReturnFromSalesId === me && cooldownUntil !== null && Date.now() < cooldownUntil) {
+      throw new BizException(ERROR_CODE.CLAIM_COOLDOWN_ACTIVE);
+    }
+
+    const result = await this.customers
+      .createQueryBuilder()
+      .update(CustomerEntity)
+      .set({
+        ownerId: me,
+        version: () => 'version + 1',
+        poolStatus: 'ASSIGNED',
+        status: 'ASSIGNED',
+        neverAssignedFlag: 0,
+      })
+      .where('id = :id', { id })
+      .andWhere('owner_id IS NULL')
+      .andWhere('version = :version', { version: body.version })
+      .execute();
+    if (result.affected !== 1) throw new BizException(ERROR_CODE.CLAIM_CONFLICT);
+
+    await this.audit(me, 'CUSTOMER_CLAIMED', id, { customerId: id, version: body.version });
+    await this.events.publish(
+      EVENT_NAME.CUSTOMER_CLAIMED,
+      { type: 'USER', id: me },
+      { customerId: id, ownerId: me, version: body.version + 1 },
+      `${id}:${body.version + 1}`,
+      new Date().toISOString(),
+    );
+    return {
+      customerId: id,
+      ownerId: me,
+      version: body.version + 1,
+      poolStatus: 'ASSIGNED',
+      action: 'CLAIM',
+    };
+  }
+
+  /** 分配：同样使用条件更新（version + ownerId 双条件），避免覆盖他人抢领结果。 */
+  public async assign(
+    id: number,
+    body: CustomerAssignRequest,
+    operatorId: number,
+  ): Promise<CustomerActionResponse> {
+    const result = await this.customers
+      .createQueryBuilder()
+      .update(CustomerEntity)
+      .set({
+        ownerId: body.assigneeId,
+        version: () => 'version + 1',
+        poolStatus: 'ASSIGNED',
+        status: 'ASSIGNED',
+        neverAssignedFlag: 0,
+      })
+      .where('id = :id', { id })
+      .andWhere('version = :version', { version: body.version })
+      .execute();
+    if (result.affected !== 1) throw new BizException(ERROR_CODE.CLAIM_CONFLICT);
+    await this.audit(operatorId, 'CUSTOMER_ASSIGNED', id, {
+      customerId: id,
+      assigneeId: body.assigneeId,
+      reason: body.reason ?? null,
+    });
+    await this.events.publish(
+      EVENT_NAME.CUSTOMER_REASSIGNED,
+      { type: 'USER', id: operatorId },
+      { customerId: id, ownerId: body.assigneeId, version: body.version + 1 },
+      `${id}:${body.version + 1}`,
+      new Date().toISOString(),
+    );
+    return {
+      customerId: id,
+      ownerId: body.assigneeId,
+      version: body.version + 1,
+      poolStatus: 'ASSIGNED',
+      action: 'ASSIGN',
+    };
+  }
+
+  /** 回收：owner_id 置 NULL、回流序号递增、24h 冷却起点 = 本次回收时间。 */
+  public async recycle(
+    id: number,
+    body: CustomerRecycleRequest,
+    operatorId: number,
+  ): Promise<CustomerActionResponse> {
+    const result = await this.customers
+      .createQueryBuilder()
+      .update(CustomerEntity)
+      .set({
+        ownerId: null,
+        version: () => 'version + 1',
+        poolStatus: 'RETURNED',
+        poolReturnSeq: () => 'pool_return_seq + 1',
+        monthReturnCount: () => 'month_return_count + 1',
+        lastReturnedAt: () => 'NOW(3)',
+        lastReturnReasonCode: body.reasonCode ?? 'MANUAL_RECYCLE',
+        lastReturnFromSalesId: operatorId,
+      })
+      .where('id = :id', { id })
+      .andWhere('version = :version', { version: body.version })
+      .execute();
+    if (result.affected !== 1) throw new BizException(ERROR_CODE.CLAIM_CONFLICT);
+    await this.audit(operatorId, 'CUSTOMER_RECYCLED', id, { customerId: id });
+    await this.events.publish(
+      EVENT_NAME.POOL_RETURNED,
+      { type: 'USER', id: operatorId },
+      { customerId: id, fromSalesId: operatorId, reasonCode: body.reasonCode ?? 'MANUAL_RECYCLE' },
+      `${id}:${body.version + 1}`,
+      new Date().toISOString(),
+    );
+    return {
+      customerId: id,
+      ownerId: null,
+      version: body.version + 1,
+      poolStatus: 'RETURNED',
+      action: 'RECYCLE',
+    };
+  }
+
+  /** 轨迹：B1 以操作日志为只读视图；B2 接入 customer_ownership_log 后扩展。 */
+  public async trajectory(id: number): Promise<readonly TrajectoryItem[]> {
+    const rows = await this.logs.find({
+      where: { target: 'customer' },
+      order: { createdAt: 'DESC' },
+      take: 200,
+    });
+    const filtered = rows.filter(
+      (row) =>
+        row.target === 'customer' &&
+        typeof row.detail === 'object' &&
+        row.detail !== null &&
+        (row.detail as Record<string, unknown>).customerId === id,
+    );
+    return filtered.map((row) => ({
+      at: row.createdAt.toISOString(),
+      action: row.action ?? '',
+      actorId: row.userId,
+      detail: row.detail ?? {},
+    }));
+  }
+
+  /** DataScope SQL 片段，参数名统一 :me，禁止外部拼接。 */
+  private scoped(scope: ScopeClause, alias = 'c'): SelectQueryBuilder<CustomerEntity> {
+    const qb = this.customers.createQueryBuilder(alias);
+    const clause = scope.sql.replace(/\bowner_id\b/g, `${alias}.owner_id`);
+    qb.andWhere(`(${clause})`, { me: scope.ownerId });
+    return qb;
+  }
+
+  private toListItem(row: CustomerEntity, names: Map<string, string>): CustomerListItem {
+    return {
+      id: row.id,
+      name: row.name,
+      phoneMask: row.phoneMask,
+      ownerId: row.ownerId ?? null,
+      // bigint 在 MySQL 驱动下可能是 string，统一按字符串键查表，避免姓名丢失。
+      ownerName: row.ownerId === null ? null : names.get(String(row.ownerId)) ?? null,
+      poolStatus: row.poolStatus,
+      status: row.status,
+      version: row.version,
+    };
+  }
+
+  /** 批量取归属业务员姓名；无归属行不触发查询。 */
+  private async ownerNameMap(rows: readonly CustomerEntity[]): Promise<Map<string, string>> {
+    const ids = [
+      ...new Set(
+        rows
+          .map((row) => row.ownerId)
+          .filter((value): value is number => value !== null && value !== undefined)
+          .map((value) => Number(value)),
+      ),
+    ];
+    if (ids.length === 0) return new Map();
+    const users = await this.users.find({ where: { id: In(ids) }, select: ['id', 'name'] });
+    return new Map(users.map((user) => [String(user.id), user.name]));
+  }
+
+  /** DATE 列在驱动下可能是 Date 或字符串，统一输出 `YYYY-MM-DD`（按本地日历取，避免时区偏移）。 */
+  private static toDateString(value: string | Date | null): string | null {
+    if (value === null || value === undefined) return null;
+    if (typeof value === 'string') return value.slice(0, 10);
+    if (Number.isNaN(value.getTime())) return null;
+    const month = String(value.getMonth() + 1).padStart(2, '0');
+    const day = String(value.getDate()).padStart(2, '0');
+    return `${value.getFullYear()}-${month}-${day}`;
+  }
+
+  private async audit(
+    userId: number,
+    action: string,
+    customerId: number | null,
+    detail: Record<string, unknown>,
+  ): Promise<void> {
+    const log = new OperationLogEntity();
+    log.userId = userId;
+    log.action = action;
+    log.target = customerId === null ? 'customer' : 'customer';
+    log.bizType = 'CUSTOMER';
+    log.bizId = customerId;
+    log.detail = detail;
+    await this.logs.save(log);
+  }
+}

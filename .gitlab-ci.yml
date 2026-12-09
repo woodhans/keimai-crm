@@ -1,0 +1,90 @@
+# KeiMai CRM CI: lint -> typecheck -> unit test -> build.
+# The Android project is a standalone Gradle build under mobile/ with a
+# committed wrapper, so no system Gradle installation is required.
+# NOTE: Android jobs require an Android SDK on the runner; compose_config is
+# pure client-side interpolation and needs no Docker daemon.
+stages:
+  - lint
+  - typecheck
+  - unit_test
+  - build
+
+default:
+  image: node:22-alpine
+  before_script:
+    - corepack enable
+    - pnpm --version
+  cache:
+    key:
+      files:
+        - pnpm-lock.yaml
+    paths:
+      - .pnpm-store/
+
+variables:
+  TZ: "Asia/Shanghai"
+  PNPM_STORE_DIR: ".pnpm-store"
+
+ts_lint:
+  stage: lint
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm lint
+    - 'pnpm exec prettier --check "{apps,packages}/**/*.{ts,tsx,json,md}"'
+
+compose_config:
+  stage: lint
+  image: docker:27-cli
+  before_script: []
+  script:
+    - docker compose version
+    - docker compose -f docker-compose.yml config --quiet
+
+android_static_check:
+  stage: lint
+  image: openjdk:17-jdk-slim
+  before_script: []
+  script:
+    - cd mobile
+    - sh gradlew :app:ktlintCheck :app:detekt --console=plain
+
+ts_typecheck:
+  stage: typecheck
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm typecheck
+
+ts_unit_test:
+  stage: unit_test
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm test
+
+android_unit_test:
+  stage: unit_test
+  image: openjdk:17-jdk-slim
+  before_script: []
+  script:
+    - cd mobile
+    - sh gradlew :app:testDebugUnitTest --console=plain
+
+schema_contract_check:
+  stage: unit_test
+  script:
+    - pnpm install --frozen-lockfile
+    - node -e "const fs=require('fs'); const d='packages/shared/src/schemas'; for (const f of fs.readdirSync(d)) { JSON.parse(fs.readFileSync(d+'/'+f,'utf8')); } console.log('JSON Schema parsed OK');"
+
+ts_build:
+  stage: build
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm build
+
+android_build:
+  stage: build
+  image: openjdk:17-jdk-slim
+  before_script: []
+  script:
+    - cd mobile
+    # assembleRelease is gated on CI-injected signing material (D7).
+    - sh gradlew :app:assembleDebug --console=plain
