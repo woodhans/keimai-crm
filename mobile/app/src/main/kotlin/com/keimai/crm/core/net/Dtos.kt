@@ -52,6 +52,21 @@ data class CustomerListItemDto(
     val version: Int = 0,
 )
 
+/**
+ * GET /customers 与 /customers/pool 的分页响应。
+ *
+ * 服务端 CH-27 起：只要带了 page/pageSize，data 就是 {items,total,page,pageSize} 对象，
+ * 不再是不带分页参数时的裸数组。APP 恒带 page=1&pageSize=50，必须按对象解析，
+ * 否则 kotlinx.serialization 抛 SerializationException，被 callApi 误判为 NetworkError。
+ */
+@Serializable
+data class CustomerPageDto(
+    val items: List<CustomerListItemDto> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    val pageSize: Int = 50,
+)
+
 @Serializable
 data class CustomerDetailDto(
     val id: Long,

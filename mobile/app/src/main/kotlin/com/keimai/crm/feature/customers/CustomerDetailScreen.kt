@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Call
@@ -54,6 +54,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/**
+ * 轨迹 key 必须绝对唯一。
+ *
+ * 服务端每次 GET /customers/{id} 都会写一条 CUSTOMER_READ_PLAIN_PHONE 审计，
+ * 多条日志的 at/action/actorId 可能完全相同（同一秒、同一操作人），
+ * 只用业务字段拼 key 会触发 Compose IllegalArgumentException 崩溃。
+ */
+internal fun trajectoryKey(index: Int, row: TrajectoryDto): String =
+    "$index|${row.at}|${row.action}|${row.actorId ?: "null"}"
 
 @HiltViewModel
 class CustomerDetailViewModel @Inject constructor(
@@ -205,10 +215,10 @@ fun CustomerDetailScreen(
                     )
                 }
 
-                items(
+                itemsIndexed(
                     items = state.trajectory,
-                    key = { "${it.at}|${it.action}|${it.actorId}" },
-                ) { row ->
+                    key = { index, row -> trajectoryKey(index, row) },
+                ) { _, row ->
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier

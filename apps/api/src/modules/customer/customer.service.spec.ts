@@ -16,12 +16,17 @@ function makeService(overrides: {
   service: CustomerService;
   logs: { save: ReturnType<typeof vi.fn> };
   whereClauses: string[];
+  setCalls: unknown[];
 } {
   const whereClauses = overrides.whereClauses ?? [];
+  const setCalls: unknown[] = [];
   const logs = { save: vi.fn().mockResolvedValue({}) };
   const qb = {
     update: vi.fn().mockReturnThis(),
-    set: vi.fn().mockReturnThis(),
+    set: vi.fn((value: unknown) => {
+      setCalls.push(value);
+      return qb;
+    }),
     where: vi.fn((sql: string) => {
       whereClauses.push(sql);
       return qb;
@@ -50,7 +55,7 @@ function makeService(overrides: {
     { publish: vi.fn().mockResolvedValue(undefined) } as never,
     { find: vi.fn().mockResolvedValue([]) } as never,
   );
-  return { service, logs, whereClauses };
+  return { service, logs, whereClauses, setCalls };
 }
 
 describe('明文手机号仅 ADMIN 且必记日志', () => {
@@ -236,5 +241,27 @@ describe('抢领并发幂等（内存模拟 100 并发仅 1 成功）', () => {
     expect(ok).toBe(1);
     expect(conflicts).toBe(99);
     expect(version).toBe(1);
+  });
+});
+
+describe('CH-28 回收必须把状态重置为 PENDING', () => {
+  it('recycle 的 UPDATE SET 包含 status=PENDING', async () => {
+    const { service, setCalls } = makeService({});
+    await service.recycle(7, { version: 3 }, 9);
+    expect(setCalls.length).toBe(1);
+    expect(setCalls[0]).toMatchObject({ status: 'PENDING', ownerId: null, poolStatus: 'RETURNED' });
+  });
+
+  it('轨迹对 createdAt 为 NULL 的历史日志不抛错', async () => {
+    const { service } = makeService({});
+    // find 返回一条 createdAt=null 的历史日志（模拟旧数据）
+    const logsFind = vi.fn().mockResolvedValue([
+      { target: 'customer', action: 'CUSTOMER_IMPORTED', userId: 1, detail: { customerId: 7 }, createdAt: null },
+    ]);
+    // 覆盖注入的 logs.find（makeService 里 logs 只有 save）
+    (service as unknown as { logs: { find: typeof logsFind } }).logs.find = logsFind;
+    const result = await service.trajectory(7);
+    expect(result).toHaveLength(1);
+    expect(result[0]?.at).toBe('');
   });
 });

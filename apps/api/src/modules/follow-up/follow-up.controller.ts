@@ -3,6 +3,7 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../../common/guards/roles.guard';
+import { parsePageParam, withPagination } from '../../common/pagination';
 import { FollowUpService } from './follow-up.service';
 import type { CreateFollowUpRequest, UpdateFollowUpRequest } from './follow-up.dto';
 
@@ -31,10 +32,16 @@ export class FollowUpController {
   public list(
     @Query('customerId') customerId?: string,
     @Query('salesId') salesId?: string,
+    @Query('page') pageRaw?: string,
+    @Query('pageSize') pageSizeRaw?: string,
   ): Promise<unknown> {
-    return this.followUps.list({
+    const source = this.followUps.list({
       customerId: customerId === undefined ? undefined : Number(customerId),
       salesId: salesId === undefined ? undefined : Number(salesId),
+    });
+    return withPagination(source, {
+      page: parsePageParam(pageRaw),
+      pageSize: parsePageParam(pageSizeRaw),
     });
   }
 }

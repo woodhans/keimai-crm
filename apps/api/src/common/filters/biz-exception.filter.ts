@@ -25,7 +25,7 @@ export class BizExceptionFilter implements ExceptionFilter {
             ? ERROR_CODE.FORBIDDEN
             : status === 404
               ? ERROR_CODE.NOT_FOUND
-              : status === 422
+              : status === 400 || status === 422
                 ? ERROR_CODE.VALIDATION_FAILED
                 : status === 429
                   ? ERROR_CODE.RATE_LIMITED

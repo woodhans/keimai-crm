@@ -25,6 +25,14 @@ export class SysUserEntity {
   @Column({ type: 'varchar', length: 128, name: 'pwd_hash', select: false })
   pwdHash!: string;
 
+  /**
+   * CH-29：明文手机号（个人中心改绑展示）。
+   * ★ 与既有 phoneEnc（V1.0 盲索引加密列）并存，互不覆盖：phoneEnc 用于导入去重，
+   *   phone 用于当前账号展示与短信改绑；生产库已单独 ALTER TABLE 加列。
+   */
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  phone!: string | null;
+
   @Column({ type: 'varchar', length: 16 })
   role!: Role;
 

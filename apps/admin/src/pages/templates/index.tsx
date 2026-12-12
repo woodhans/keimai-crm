@@ -21,6 +21,7 @@ import {
   message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { DEFAULT_PAGE_SIZE, tablePagination } from '../../utils/pagination';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ALL_TEMPLATE_TYPES,
@@ -37,7 +38,7 @@ import {
   getAttachmentUrl,
   listChangeLogs,
   listDefaults,
-  listTemplates,
+  listTemplatesPaged,
   templateAction,
   updateTemplate,
   type ChangeLogItem,
@@ -75,12 +76,17 @@ export function TemplatesPage(): ReactElement {
   }, [queryClient]);
   useWsEvent(handleWsEvent);
 
-  const query = useQuery({ queryKey: ['templates'], queryFn: () => listTemplates() });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const query = useQuery({
+    queryKey: ['templates', page, pageSize],
+    queryFn: () => listTemplatesPaged(page, pageSize),
+  });
   const defaultsQuery = useQuery({
     queryKey: ['templates', 'defaults'],
     queryFn: () => listDefaults(),
   });
-  const rows: readonly TemplateItem[] = query.data ?? [];
+  const rows: readonly TemplateItem[] = query.data?.items ?? [];
 
   function invalidate(): void {
     void queryClient.invalidateQueries({ queryKey: ['templates'] });
@@ -319,7 +325,13 @@ export function TemplatesPage(): ReactElement {
           columns={columns}
           dataSource={[...rows]}
           loading={query.isLoading}
-          pagination={{ pageSize: 50 }}
+          pagination={tablePagination({
+            page,
+            pageSize,
+            total: query.data?.total ?? 0,
+            onPageChange: setPage,
+            onPageSizeChange: setPageSize,
+          })}
           size="small"
         />
       </Card>

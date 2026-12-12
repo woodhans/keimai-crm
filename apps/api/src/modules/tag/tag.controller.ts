@@ -17,14 +17,21 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../../common/guards/roles.guard';
 import { TagService } from './tag.service';
 import type { CreateDictionaryRequest, RemoveTagRequest, UpdateDictionaryRequest } from './tag.dto';
+import { parsePageParam, withPagination } from '../../common/pagination';
 
 @Controller('tags')
 export class TagController {
   constructor(private readonly tags: TagService) {}
 
   @Get('dictionary')
-  public dictionary(): Promise<unknown> {
-    return this.tags.dictionary();
+  public dictionary(
+    @Query('page') pageRaw?: string,
+    @Query('pageSize') pageSizeRaw?: string,
+  ): Promise<unknown> {
+    return withPagination(this.tags.dictionary(), {
+      page: parsePageParam(pageRaw),
+      pageSize: parsePageParam(pageSizeRaw),
+    });
   }
 
   /** 系统标签只读视图；按 customerId 查询，无任何写入口。 */

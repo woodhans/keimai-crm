@@ -14,8 +14,8 @@
 
 import type { Role } from '@keimai/shared';
 
-/** 三段式块类型：是什么 / 怎么做 / 注意什么。 */
-export type GuideBlockKind = 'what' | 'how' | 'caution';
+/** 块类型：是什么 / 怎么做 / 注意什么 / 常见问题问答。 */
+export type GuideBlockKind = 'what' | 'how' | 'caution' | 'faq';
 
 /**
  * 一个内容块。

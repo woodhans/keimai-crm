@@ -7,6 +7,7 @@
 import type { Intention } from '@keimai/shared';
 import type { TagAttachment } from './tag';
 import { apiGet, apiPost, apiPut } from './client';
+import type { Paginated } from '@keimai/shared';
 
 export interface CreateFollowUpInput {
   readonly customerId: number;
@@ -49,4 +50,13 @@ export function listFollowUps(
   filter: { customerId?: number; salesId?: number } = {},
 ): Promise<readonly FollowUpItem[]> {
   return apiGet<readonly FollowUpItem[]>('/follow-ups', { ...filter });
+}
+
+/** CH-25 服务端分页。 */
+export function listFollowUpsPaged(
+  filter: { customerId?: number; salesId?: number },
+  page: number,
+  pageSize = 20,
+): Promise<Paginated<FollowUpItem>> {
+  return apiGet<Paginated<FollowUpItem>>('/follow-ups', { ...filter, page, pageSize });
 }

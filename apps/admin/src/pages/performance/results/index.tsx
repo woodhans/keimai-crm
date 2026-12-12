@@ -16,11 +16,12 @@ import {
   message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { DEFAULT_PAGE_SIZE, tablePagination } from '../../../utils/pagination';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SETTLE_STATUS } from '@keimai/shared';
 import {
   confirmResult,
-  listResults,
+  listResultsPaged,
   newResultVersion,
   payResult,
   type PerformanceResultItem,
@@ -45,8 +46,13 @@ export function PerformanceResultsPage(): ReactElement {
   }, [queryClient]);
   useWsEvent(handleWsEvent);
 
-  const query = useQuery({ queryKey: ['perf-results'], queryFn: () => listResults() });
-  const rows: readonly PerformanceResultItem[] = query.data ?? [];
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const query = useQuery({
+    queryKey: ['perf-results', page, pageSize],
+    queryFn: () => listResultsPaged({ page, pageSize }),
+  });
+  const rows: readonly PerformanceResultItem[] = query.data?.items ?? [];
 
   function invalidate(): void {
     void queryClient.invalidateQueries({ queryKey: ['perf-results'] });
@@ -160,7 +166,13 @@ export function PerformanceResultsPage(): ReactElement {
           columns={columns}
           dataSource={[...rows]}
           loading={query.isLoading}
-          pagination={{ pageSize: 50 }}
+          pagination={tablePagination({
+            page,
+            pageSize,
+            total: query.data?.total ?? 0,
+            onPageChange: setPage,
+            onPageSizeChange: setPageSize,
+          })}
           size="small"
           expandable={{
             expandedRowRender: (row: PerformanceResultItem) => (

@@ -18,7 +18,20 @@ async function bootstrap(): Promise<void> {
     process.env.TZ = config.timezone;
   }
 
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  // ★ 提高 JSON body 上限：企查查客户资料 Excel（418KB / 2849 行）在前端解析后
+  //   POST 的 JSON 约 742KB，远超 NestJS/express 默认 100kb ⇒ 触发
+  //   "request entity too large"，被全局过滤器包成 50001。
+  //   bodyParser:false 关闭 Nest 默认 100kb parser，随后手动注册 10mb 的 json/urlencoded，
+  //   避免"先注册 100kb、后注册 10mb"的顺序隐患（Nest init 时会再注册默认 parser）。
+  const app = await NestFactory.create(AppModule, { bufferLogs: true, bodyParser: false });
+  //   注：useBodyParser 定义在 NestApplication 类上，create() 的静态类型 INestApplication
+  //   未声明它，故用最小类型断言；运行时该实例确实提供此方法（已核实 prototype）。
+  const withParser = app as unknown as {
+    useBodyParser: (type: 'json' | 'urlencoded', opts: Record<string, unknown>) => void;
+  };
+  withParser.useBodyParser('json', { limit: '10mb' });
+  withParser.useBodyParser('urlencoded', { limit: '10mb', extended: true });
+
   app.setGlobalPrefix(config.globalPrefix);
   // ★ 必须注册全局 ValidationPipe：所有 DTO 已用 class-validator 声明
   //   （@IsString/@IsNotEmpty/@MaxLength/@IsOptional…），不注册则校验从未生效。

@@ -25,6 +25,7 @@ import { TemplateService } from './template.service';
 import { OwnershipTransferService } from './ownership-transfer.service';
 import { SignedUrlService } from './signed-url.service';
 import type { ActionRequest, ResolveQuery } from './template.dto';
+import { parsePageParam, withPagination } from '../../common/pagination';
 
 @Controller('templates')
 export class TemplateController {
@@ -35,8 +36,16 @@ export class TemplateController {
   ) {}
 
   @Get()
-  public list(@CurrentUser() actor: AuthenticatedUser): Promise<unknown> {
-    return this.templates.list(actor);
+  public list(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query('page') pageRaw?: string,
+    @Query('pageSize') pageSizeRaw?: string,
+    @Query('scope') scope?: string,
+  ): Promise<unknown> {
+    return withPagination(this.templates.list(actor, scope), {
+      page: parsePageParam(pageRaw),
+      pageSize: parsePageParam(pageSizeRaw),
+    });
   }
 
   @Get('defaults')
@@ -69,8 +78,14 @@ export class TemplateController {
 
   @Get('admin-custody')
   @RequireRoles(ROLE.ADMIN)
-  public custody(): Promise<unknown> {
-    return this.templates.adminCustody();
+  public custody(
+    @Query('page') pageRaw?: string,
+    @Query('pageSize') pageSizeRaw?: string,
+  ): Promise<unknown> {
+    return withPagination(this.templates.adminCustody(), {
+      page: parsePageParam(pageRaw),
+      pageSize: parsePageParam(pageSizeRaw),
+    });
   }
 
   @Get(':id')

@@ -4,6 +4,7 @@
  */
 
 import { apiGet } from './client';
+import type { Paginated } from '@keimai/shared';
 
 export interface PoolItem {
   readonly id: number;
@@ -18,4 +19,9 @@ export interface PoolItem {
 
 export function listPoolItems(limit = 200): Promise<readonly PoolItem[]> {
   return apiGet<readonly PoolItem[]>('/pool', { limit });
+}
+
+/** CH-25 服务端分页（兼容式：带 page 参数后端返回 Paginated）。 */
+export function listPoolItemsPaged(page: number, pageSize = 20): Promise<Paginated<PoolItem>> {
+  return apiGet<Paginated<PoolItem>>('/pool', { page, pageSize });
 }

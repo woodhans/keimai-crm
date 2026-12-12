@@ -31,6 +31,12 @@ data class Session(
  * 落盘走 EncryptedSharedPreferences（Android Keystore 包裹）。若设备 Keystore 异常导致
  * 初始化失败，**不回退明文存储**，改为仅内存保存会话——用户每次冷启动需重新登录，
  * 安全性优先于便利性。
+ *
+ * ★ CH-32（OPPO 真机闪退修复）：Keystore 不仅在**初始化**时可能抛错，在**读写**时同样
+ *   可能抛 SecurityException / GeneralSecurityException（部分国产 ROM 锁屏后 Keystore
+ *   不可用）。原实现只在 createPrefs 处 try-catch，读写路径裸奔 ⇒ 登录成功后
+ *   saveSession/fetchNonce 抛非 IOException，协程崩溃闪退。现所有 prefs 读写统一走
+ *   safeRead / safeWrite，任何 Throwable 都退化为内存态，绝不外泄。
  */
 @Singleton
 class TokenStore @Inject constructor(
@@ -38,6 +44,9 @@ class TokenStore @Inject constructor(
 ) {
 
     private val prefs: SharedPreferences? = createPrefs(context)
+
+    /** 内存兜底：Keystore 读写失败时，签名材料 / 服务器地址仍可在本次进程内正常工作。 */
+    private val memory = mutableMapOf<String, String>()
 
     private val _session = MutableStateFlow<Session?>(loadSession())
     val session: StateFlow<Session?> = _session.asStateFlow()
@@ -49,6 +58,52 @@ class TokenStore @Inject constructor(
     val role: String get() = _session.value?.role.orEmpty()
     val isLoggedIn: Boolean get() = _session.value != null
 
+    // ---------------------------------------------------------------- 安全 prefs 访问
+
+    private fun safeRead(key: String): String? {
+        memory[key]?.let { return it }
+        val p = prefs ?: return null
+        return try {
+            p.getString(key, null)
+        } catch (error: Throwable) {
+            Log.w(TAG, "prefs read failed: ${error.javaClass.simpleName} ${error.message}")
+            null
+        }
+    }
+
+    private fun safeWrite(key: String, value: String?) {
+        if (value === null) memory.remove(key) else memory[key] = value
+        val p = prefs ?: return
+        try {
+            val editor = p.edit()
+            if (value === null) editor.remove(key) else editor.putString(key, value)
+            editor.apply()
+        } catch (error: Throwable) {
+            Log.w(TAG, "prefs write failed: ${error.javaClass.simpleName} ${error.message}")
+        }
+    }
+
+    private fun safeWriteLong(key: String, value: Long) {
+        val p = prefs ?: return
+        try {
+            p.edit().putLong(key, value).apply()
+        } catch (error: Throwable) {
+            Log.w(TAG, "prefs writeLong failed: ${error.javaClass.simpleName} ${error.message}")
+        }
+    }
+
+    private fun safeRemove(vararg keys: String) {
+        keys.forEach { memory.remove(it) }
+        val p = prefs ?: return
+        try {
+            val editor = p.edit()
+            keys.forEach { editor.remove(it) }
+            editor.apply()
+        } catch (error: Throwable) {
+            Log.w(TAG, "prefs remove failed: ${error.javaClass.simpleName} ${error.message}")
+        }
+    }
+
     // ---------------------------------------------------------------- 会话
 
     fun saveSession(login: LoginResponse) {
@@ -59,39 +114,38 @@ class TokenStore @Inject constructor(
             account = login.user.account,
             role = login.user.role,
         )
+        // 内存态先落地 —— 即使 Keystore 写失败，本次进程登录依然成功。
         _session.value = next
-        prefs?.edit()
-            ?.putString(KEY_ACCESS, next.accessToken)
-            ?.putString(KEY_REFRESH, next.refreshToken)
-            ?.putLong(KEY_USER_ID, next.userId)
-            ?.putString(KEY_ACCOUNT, next.account)
-            ?.putString(KEY_ROLE, next.role)
-            ?.apply()
+        safeWrite(KEY_ACCESS, next.accessToken)
+        safeWrite(KEY_REFRESH, next.refreshToken)
+        safeWriteLong(KEY_USER_ID, next.userId)
+        safeWrite(KEY_ACCOUNT, next.account)
+        safeWrite(KEY_ROLE, next.role)
     }
 
     fun clearSession() {
         _session.value = null
-        prefs?.edit()
-            ?.remove(KEY_ACCESS)
-            ?.remove(KEY_REFRESH)
-            ?.remove(KEY_USER_ID)
-            ?.remove(KEY_ACCOUNT)
-            ?.remove(KEY_ROLE)
-            ?.remove(KEY_NONCE)
-            ?.remove(KEY_SALT)
-            ?.apply()
+        safeRemove(
+            KEY_ACCESS, KEY_REFRESH, KEY_USER_ID, KEY_ACCOUNT, KEY_ROLE,
+            KEY_NONCE, KEY_SALT,
+        )
     }
 
     private fun loadSession(): Session? {
-        val p = prefs ?: return null
-        val access = p.getString(KEY_ACCESS, null) ?: return null
-        val refresh = p.getString(KEY_REFRESH, null) ?: return null
+        val access = safeRead(KEY_ACCESS) ?: return null
+        val refresh = safeRead(KEY_REFRESH) ?: return null
+        val userId = try {
+            prefs?.getLong(KEY_USER_ID, 0L) ?: 0L
+        } catch (error: Throwable) {
+            Log.w(TAG, "prefs getLong failed: ${error.javaClass.simpleName}")
+            0L
+        }
         return Session(
             accessToken = access,
             refreshToken = refresh,
-            userId = p.getLong(KEY_USER_ID, 0L),
-            account = p.getString(KEY_ACCOUNT, "").orEmpty(),
-            role = p.getString(KEY_ROLE, "").orEmpty(),
+            userId = userId,
+            account = safeRead(KEY_ACCOUNT).orEmpty(),
+            role = safeRead(KEY_ROLE).orEmpty(),
         )
     }
 
@@ -99,26 +153,20 @@ class TokenStore @Inject constructor(
 
     /** /auth/nonce 下发的一次性签名 nonce；刷新 Token 时轮换。 */
     var signNonce: String?
-        get() = prefs?.getString(KEY_NONCE, null)
-        set(value) {
-            prefs?.edit()?.putString(KEY_NONCE, value)?.apply()
-        }
+        get() = safeRead(KEY_NONCE)
+        set(value) { safeWrite(KEY_NONCE, value) }
 
     /** 会话盐；服务端下发优先，缺省按约定派生（见 issues/007）。 */
     var sessionSalt: String?
-        get() = prefs?.getString(KEY_SALT, null)
-        set(value) {
-            prefs?.edit()?.putString(KEY_SALT, value)?.apply()
-        }
+        get() = safeRead(KEY_SALT)
+        set(value) { safeWrite(KEY_SALT, value) }
 
     // ---------------------------------------------------------------- 端侧配置
 
     /** 服务器地址，只存 origin（scheme://host[:port]），不含 /api/v1。 */
     var baseUrl: String
-        get() = prefs?.getString(KEY_BASE_URL, null) ?: normalizeBaseUrl(BuildConfig.API_BASE_URL)
-        set(value) {
-            prefs?.edit()?.putString(KEY_BASE_URL, normalizeBaseUrl(value))?.apply()
-        }
+        get() = safeRead(KEY_BASE_URL) ?: normalizeBaseUrl(BuildConfig.API_BASE_URL)
+        set(value) { safeWrite(KEY_BASE_URL, normalizeBaseUrl(value)) }
 
     /** 设备号：优先 ANDROID_ID，异常时退化为持久化随机 UUID；长度恒 ≤ 64。 */
     val deviceId: String by lazy {
@@ -128,13 +176,12 @@ class TokenStore @Inject constructor(
         if (!fromSystem.isNullOrBlank() && fromSystem.length <= 64) {
             fromSystem
         } else {
-            val p = prefs
-            val cached = p?.getString(KEY_DEVICE_ID, null)
+            val cached = safeRead(KEY_DEVICE_ID)
             if (!cached.isNullOrBlank()) {
                 cached
             } else {
                 val generated = "km-${UUID.randomUUID()}".take(64)
-                p?.edit()?.putString(KEY_DEVICE_ID, generated)?.apply()
+                safeWrite(KEY_DEVICE_ID, generated)
                 generated
             }
         }
@@ -151,7 +198,8 @@ class TokenStore @Inject constructor(
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
         )
-    } catch (error: Exception) {
+    } catch (error: Throwable) {
+        // ★ 用 Throwable 而非 Exception：部分 ROM 的 Tink/Keystore 会抛 AssertionError。
         Log.e(TAG, "EncryptedSharedPreferences 初始化失败，会话改为仅内存保存", error)
         null
     }

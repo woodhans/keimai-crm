@@ -19,11 +19,12 @@ import {
   message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { DEFAULT_PAGE_SIZE, tablePagination } from '../../utils/pagination';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ROLE } from '@keimai/shared';
 import {
   assignTemplate,
-  listAdminCustody,
+  listAdminCustodyPaged,
   publishTemplate,
   type TemplateItem,
 } from '../../api/template';
@@ -52,8 +53,13 @@ export function TemplatesCustodyPage(): ReactElement {
   }, [queryClient]);
   useWsEvent(handleWsEvent);
 
-  const query = useQuery({ queryKey: ['templates-custody'], queryFn: () => listAdminCustody() });
-  const rows: readonly TemplateItem[] = query.data ?? [];
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const query = useQuery({
+    queryKey: ['templates-custody', page, pageSize],
+    queryFn: () => listAdminCustodyPaged(page, pageSize),
+  });
+  const rows: readonly TemplateItem[] = query.data?.items ?? [];
 
   function openDisposition(row: TemplateItem, disposition: Disposition): void {
     setTarget({ row, disposition });
@@ -142,7 +148,13 @@ export function TemplatesCustodyPage(): ReactElement {
           columns={columns}
           dataSource={[...rows]}
           loading={query.isLoading}
-          pagination={{ pageSize: 50 }}
+          pagination={tablePagination({
+            page,
+            pageSize,
+            total: query.data?.total ?? 0,
+            onPageChange: setPage,
+            onPageSizeChange: setPageSize,
+          })}
           size="small"
         />
       </Card>

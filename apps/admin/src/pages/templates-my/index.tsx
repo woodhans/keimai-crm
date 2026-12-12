@@ -15,6 +15,7 @@ import {
   message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { DEFAULT_PAGE_SIZE, tablePagination } from '../../utils/pagination';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ALL_TEMPLATE_TYPES,
@@ -25,7 +26,7 @@ import {
 import {
   createTemplate,
   deleteTemplate,
-  listTemplates,
+  listTemplatesPaged,
   updateTemplate,
   type TemplateItem,
 } from '../../api/template';
@@ -53,15 +54,14 @@ export function TemplatesMyPage(): ReactElement {
   }, [queryClient]);
   useWsEvent(handleWsEvent);
 
-  const query = useQuery({ queryKey: ['templates-my'], queryFn: () => listTemplates() });
-  const rows: readonly TemplateItem[] = useMemo(
-    () =>
-      (query.data ?? []).filter(
-        (item) =>
-          item.scope === TEMPLATE_SCOPE.PRIVATE && (user === null || item.ownerId === user.id),
-      ),
-    [query.data, user],
-  );
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const query = useQuery({
+    queryKey: ['templates-my', page, pageSize],
+    queryFn: () => listTemplatesPaged(page, pageSize, TEMPLATE_SCOPE.PRIVATE),
+  });
+  // CH-25：服务端已按 scope=PRIVATE + 可见性（本人）过滤，分页已是目标子集。
+  const rows: readonly TemplateItem[] = query.data?.items ?? [];
 
   function reportError(error: unknown, fallback: string): void {
     message.error(error instanceof BizError ? error.message : fallback);
@@ -167,7 +167,13 @@ export function TemplatesMyPage(): ReactElement {
           columns={columns}
           dataSource={[...rows]}
           loading={query.isLoading}
-          pagination={{ pageSize: 50 }}
+          pagination={tablePagination({
+            page,
+            pageSize,
+            total: query.data?.total ?? 0,
+            onPageChange: setPage,
+            onPageSizeChange: setPageSize,
+          })}
           size="small"
         />
       </Card>

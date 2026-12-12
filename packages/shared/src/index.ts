@@ -31,3 +31,4 @@ export * from './dto/call-report.dto';
 export * from './dto/template.dto';
 export * from './dto/customer-import.dto';
 export * from './dto/customer-action.dto';
+export * from './dto/pagination.dto';

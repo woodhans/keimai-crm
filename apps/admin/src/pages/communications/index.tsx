@@ -23,6 +23,7 @@ import {
   message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { DEFAULT_PAGE_SIZE, tablePagination } from '../../utils/pagination';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   FOLLOW_UP_BIZ_TAG_MAX_COUNT,
@@ -32,7 +33,7 @@ import {
   VALUE_TYPE,
   type Intention,
 } from '@keimai/shared';
-import { createFollowUp, listFollowUps, type FollowUpItem } from '../../api/followup';
+import { createFollowUp, listFollowUpsPaged, type FollowUpItem } from '../../api/followup';
 import { listDictionary, type TagAttachment, type TagDictionaryItem } from '../../api/tag';
 import { BizError } from '../../api/client';
 import { useWsEvent } from '../../hooks/useWsEvent';
@@ -78,15 +79,20 @@ export function CommunicationsPage(): ReactElement {
   const [form] = Form.useForm<FollowUpFormValues>();
   const [formOpen, setFormOpen] = useState<boolean>(false);
   const [supplementMode, setSupplementMode] = useState<boolean>(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const handleWsEvent = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: ['follow-ups'] });
   }, [queryClient]);
   useWsEvent(handleWsEvent);
 
-  const followUpsQuery = useQuery({ queryKey: ['follow-ups'], queryFn: () => listFollowUps() });
+  const followUpsQuery = useQuery({
+    queryKey: ['follow-ups', page, pageSize],
+    queryFn: () => listFollowUpsPaged({}, page, pageSize),
+  });
   const dictQuery = useQuery({ queryKey: ['tags', 'dictionary'], queryFn: () => listDictionary() });
-  const all: readonly FollowUpItem[] = followUpsQuery.data ?? [];
+  const all: readonly FollowUpItem[] = followUpsQuery.data?.items ?? [];
   const pending: readonly FollowUpItem[] = all.filter((item) => item.isSupplemented === 0);
   const dictionary: readonly TagDictionaryItem[] = dictQuery.data ?? [];
 
@@ -130,7 +136,13 @@ export function CommunicationsPage(): ReactElement {
       columns={followUpColumns}
       dataSource={[...rows]}
       loading={followUpsQuery.isLoading}
-      pagination={{ pageSize: 50 }}
+      pagination={tablePagination({
+            page,
+            pageSize,
+            total: followUpsQuery.data?.total ?? 0,
+            onPageChange: setPage,
+            onPageSizeChange: setPageSize,
+          })}
       size="small"
     />
   );

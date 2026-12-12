@@ -3,19 +3,16 @@
  * 刷新入口唯一：useWsEvent（事件驱动），无任何周期轮询。
  */
 
-import { useCallback, useState, type ReactElement } from 'react';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import {
   Button,
   Card,
-  Descriptions,
-  Drawer,
   Input,
-  InputNumber,
   List,
   Modal,
+  Select,
   Space,
   Table,
-  Tabs,
   Tag,
   Typography,
   Upload,
@@ -35,59 +32,35 @@ import {
   getCustomer,
   getTrajectory,
   importCustomers,
-  listCustomers,
+  listCustomersPaged,
   recycleCustomer,
   type CustomerDetail,
   type CustomerListItem,
   type TrajectoryItem,
 } from '../../api/customer';
 import { BizError } from '../../api/client';
+import {
+  CustomerDetailDrawer,
+  STATUS_META,
+  statusTag,
+} from '../../components/CustomerDetailDrawer';
+import { listUsers, type UserItem } from '../../api/users';
 import { useWsEvent } from '../../hooks/useWsEvent';
 import { useAuthStore } from '../../stores/auth';
+import { DEFAULT_PAGE_SIZE, tablePagination } from '../../utils/pagination';
 import { downloadTemplate, parseImportWorkbook } from './importTemplate';
 
 const { Title, Paragraph, Text } = Typography;
 
-const PAGE_SIZE = 50;
-
-interface StatusMeta {
-  readonly label: string;
-  readonly color: string;
-}
-
-/** customer.status 中文与标签配色（取值来自基线 DDL 注释）。 */
-const STATUS_META: ReadonlyMap<string, StatusMeta> = new Map([
-  ['PENDING', { label: '待分配', color: 'default' }],
-  ['ASSIGNED', { label: '已分配', color: 'blue' }],
-  ['CONFIRMED', { label: '已确认', color: 'cyan' }],
-  ['VERIFING', { label: '核验中', color: 'processing' }],
-  ['PASSED', { label: '已通过', color: 'green' }],
-  ['REJECTED', { label: '已拒绝', color: 'red' }],
-  ['TIMEOUT', { label: '已超时', color: 'orange' }],
-  ['INVALID', { label: '已失效', color: 'volcano' }],
-]);
-
-/** customer.pool_status 中文（列表已隐藏该列，仅详情展示）。 */
-const POOL_STATUS_META: ReadonlyMap<string, StatusMeta> = new Map([
-  ['PENDING', { label: '从未分配', color: 'default' }],
-  ['POOL', { label: '在公共池', color: 'orange' }],
-  ['RETURNED', { label: '已回流', color: 'gold' }],
-  ['ASSIGNED', { label: '已分配', color: 'blue' }],
-  ['MANUAL', { label: '人工干预', color: 'purple' }],
-  ['ARCHIVED', { label: '已归档', color: 'default' }],
-  ['FROZEN', { label: '已冻结', color: 'volcano' }],
-]);
-
-function statusTag(value: string, meta: ReadonlyMap<string, StatusMeta>): ReactElement {
-  const found = meta.get(value);
-  return <Tag color={found?.color ?? 'default'}>{found?.label ?? value}</Tag>;
-}
-
 export function CustomersPage(): ReactElement {
   const role = useAuthStore((state) => state.role);
+  const currentUserId = useAuthStore((state) => state.user?.id ?? null);
   const queryClient = useQueryClient();
   const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [refreshTick, setRefreshTick] = useState<number>(0);
+  const [nameFilter, setNameFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
   const [detailOpen, setDetailOpen] = useState<boolean>(false);
   const [trajectory, setTrajectory] = useState<readonly TrajectoryItem[]>([]);
@@ -103,12 +76,38 @@ export function CustomersPage(): ReactElement {
   useWsEvent(handleWsEvent);
 
   const query = useQuery({
-    queryKey: ['customers', page, refreshTick],
-    queryFn: () => listCustomers({ page, pageSize: PAGE_SIZE }),
+    queryKey: ['customers', page, pageSize, refreshTick, nameFilter, statusFilter],
+    queryFn: () =>
+      listCustomersPaged({
+        page,
+        pageSize,
+        ...(nameFilter.trim() !== '' ? { keyword: nameFilter.trim() } : {}),
+        ...(statusFilter !== undefined ? { status: statusFilter } : {}),
+      }),
   });
+  const rows: readonly CustomerListItem[] = query.data?.items ?? [];
 
-  /** 明文手机号：按 shared 角色超集仅 ADMIN 可见。 */
-  const canPlain: boolean = role !== null && roleAllows(role, ROLE.ADMIN);
+  /** 分配弹窗可选业务员：ADMIN 全部业务员+主管；SUPERVISOR 仅其下辖业务员。 */
+  const assigneeQuery = useQuery({
+    queryKey: ['assignee-options', role, currentUserId],
+    queryFn: () => listUsers({ page: 1, pageSize: 200, status: 1 }),
+    enabled: assignTarget !== null,
+  });
+  const assigneeOptions = useMemo((): readonly { value: number; label: string }[] => {
+    const all: readonly UserItem[] = assigneeQuery.data?.items ?? [];
+    if (role === ROLE.ADMIN) {
+      return all
+        .filter((u) => u.role === ROLE.SALES || u.role === ROLE.SUPERVISOR)
+        .map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` }));
+    }
+    if (role === ROLE.SUPERVISOR) {
+      return all
+        .filter((u) => u.role === ROLE.SALES && u.supervisorId === currentUserId)
+        .map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` }));
+    }
+    return [];
+  }, [assigneeQuery.data, role, currentUserId]);
+
   const canManage: boolean = role !== null && roleAllows(role, ROLE.SUPERVISOR);
 
   const refresh = useCallback((): void => {
@@ -187,7 +186,7 @@ export function CustomersPage(): ReactElement {
 
   async function doAssign(): Promise<void> {
     if (assignTarget === null || assigneeId === null) {
-      message.warning('请填写业务员 ID');
+      message.warning('请选择要分配的业务员');
       return;
     }
     try {
@@ -252,15 +251,17 @@ export function CustomersPage(): ReactElement {
           >
             轨迹
           </Button>
-          <Button
-            size="small"
-            onClick={(): void => {
-              void doClaim(row);
-            }}
-          >
-            抢领
-          </Button>
-          {canManage && (
+          {row.ownerId === null && (
+            <Button
+              size="small"
+              onClick={(): void => {
+                void doClaim(row);
+              }}
+            >
+              抢领
+            </Button>
+          )}
+          {row.ownerId === null && canManage && (
             <Button
               size="small"
               onClick={(): void => {
@@ -272,7 +273,7 @@ export function CustomersPage(): ReactElement {
               分配
             </Button>
           )}
-          {canManage && (
+          {row.ownerId !== null && canManage && (
             <Button
               size="small"
               danger
@@ -287,17 +288,6 @@ export function CustomersPage(): ReactElement {
       ),
     },
   ];
-
-  const plainTab =
-    canPlain && detail !== null
-      ? [
-          {
-            key: 'plain',
-            label: '明文手机号',
-            children: <Text copyable>{detail.phonePlain ?? '—'}</Text>,
-          },
-        ]
-      : [];
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
@@ -330,57 +320,64 @@ export function CustomersPage(): ReactElement {
           注册地址邮编 / 有效手机号 / 更多电话）。列表手机号按脱敏展示，明文手机号仅 ADMIN
           在详情中可见。刷新由 WS 事件驱动。
         </Paragraph>
+        <Space style={{ marginBottom: 12 }} wrap>
+          <Input
+            allowClear
+            placeholder="姓名模糊搜索"
+            style={{ width: 220 }}
+            value={nameFilter}
+            onChange={(event): void => {
+              setNameFilter(event.target.value);
+              setPage(1);
+            }}
+          />
+          <Select<string>
+            allowClear
+            placeholder="状态筛选"
+            style={{ width: 160 }}
+            value={statusFilter}
+            options={[...STATUS_META.entries()].map(([value, meta]) => ({
+              value,
+              label: meta.label,
+            }))}
+            onChange={(value): void => {
+              setStatusFilter(value);
+              setPage(1);
+            }}
+          />
+          {(nameFilter !== '' || statusFilter !== undefined) && (
+            <Button
+              onClick={(): void => {
+                setNameFilter('');
+                setStatusFilter(undefined);
+                setPage(1);
+              }}
+            >
+              清空筛选
+            </Button>
+          )}
+        </Space>
         <Table<CustomerListItem>
           rowKey="id"
           columns={columns}
-          dataSource={query.data ?? []}
+          dataSource={[...rows]}
           loading={query.isLoading}
-          pagination={{
-            current: page,
-            pageSize: PAGE_SIZE,
-            onChange: (next: number): void => setPage(next),
-          }}
+          pagination={tablePagination({
+            page,
+            pageSize,
+            total: query.data?.total ?? 0,
+            onPageChange: setPage,
+            onPageSizeChange: setPageSize,
+          })}
           size="small"
         />
       </Card>
 
-      <Drawer
-        title="客户详情"
+      <CustomerDetailDrawer
+        detail={detail}
         open={detailOpen}
-        width={560}
         onClose={(): void => setDetailOpen(false)}
-      >
-        {detail !== null && (
-          <>
-            <Descriptions column={1} bordered size="small">
-              <Descriptions.Item label="ID">{detail.id}</Descriptions.Item>
-              <Descriptions.Item label="法定代表人">{detail.name}</Descriptions.Item>
-              <Descriptions.Item label="手机号">{detail.phoneMask}</Descriptions.Item>
-              <Descriptions.Item label="企业名称">{detail.company ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="成立日期">{detail.establishDate ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="注册地址">
-                {detail.registeredAddress ?? '—'}
-              </Descriptions.Item>
-              <Descriptions.Item label="注册地址邮编">
-                {detail.registeredZip ?? '—'}
-              </Descriptions.Item>
-              <Descriptions.Item label="更多电话">{detail.morePhones ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="微信">{detail.wechatId ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="职务">{detail.title ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="备注">{detail.remark}</Descriptions.Item>
-              <Descriptions.Item label="来源">{detail.source ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="业务员 / 池状态">
-                {detail.ownerId === null ? '公共池' : detail.ownerName ?? '—'} /{' '}
-                {statusTag(detail.poolStatus, POOL_STATUS_META)}
-              </Descriptions.Item>
-              <Descriptions.Item label="状态 / 版本">
-                {statusTag(detail.status, STATUS_META)} / {detail.version}
-              </Descriptions.Item>
-            </Descriptions>
-            {plainTab.length > 0 && <Tabs style={{ marginTop: 16 }} items={plainTab} />}
-          </>
-        )}
-      </Drawer>
+      />
 
       <Modal
         title="客户轨迹"
@@ -404,24 +401,34 @@ export function CustomersPage(): ReactElement {
       </Modal>
 
       <Modal
-        title="分配客户"
+        title={assignTarget !== null ? `分配客户 · ${assignTarget.name}` : '分配客户'}
         open={assignTarget !== null}
         onOk={(): void => {
           void doAssign();
         }}
         onCancel={(): void => setAssignTarget(null)}
+        confirmLoading={assigneeQuery.isLoading}
       >
         <Space direction="vertical" style={{ width: '100%' }}>
           <Space>
-            <Text>业务员 ID</Text>
-            <InputNumber
-              min={1}
+            <Text strong>客户公司名称：</Text>
+            <Text type="secondary">{assignTarget?.company || '—'}</Text>
+          </Space>
+          <Space>
+            <Text>分配给</Text>
+            <Select<number>
+              style={{ width: 260 }}
+              placeholder={role === ROLE.SUPERVISOR ? '选择下辖业务员' : '选择业务员 / 业务主管'}
               value={assigneeId}
-              onChange={(value: number | null): void => setAssigneeId(value)}
+              options={[...assigneeOptions]}
+              showSearch
+              optionFilterProp="label"
+              loading={assigneeQuery.isLoading}
+              onChange={(value: number): void => setAssigneeId(value)}
             />
           </Space>
           <Input
-            placeholder="原因（可选）"
+            placeholder="备注（可选）"
             value={assignReason}
             onChange={(event): void => setAssignReason(event.target.value)}
           />

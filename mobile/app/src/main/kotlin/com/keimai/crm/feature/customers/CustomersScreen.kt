@@ -60,6 +60,8 @@ class CustomersViewModel @Inject constructor(
         val pool: Boolean = false,
         val loading: Boolean = false,
         val items: List<CustomerListItemDto> = emptyList(),
+        /** 服务端分页 total：列表只取第一页，客户总数不能用当前页条数代替。 */
+        val total: Int = 0,
         val error: String? = null,
         val claimingId: Long? = null,
         val notice: String? = null,
@@ -74,7 +76,7 @@ class CustomersViewModel @Inject constructor(
 
     fun switchTab(pool: Boolean) {
         if (_state.value.pool == pool) return
-        _state.update { it.copy(pool = pool, items = emptyList()) }
+        _state.update { it.copy(pool = pool, items = emptyList(), total = 0) }
         load(pool)
     }
 
@@ -111,7 +113,9 @@ class CustomersViewModel @Inject constructor(
         viewModelScope.launch {
             val result = if (pool) repo.pool() else repo.myCustomers()
             when (result) {
-                is ApiResult.Success -> _state.update { it.copy(loading = false, items = result.data) }
+                is ApiResult.Success -> _state.update {
+                    it.copy(loading = false, items = result.data.items, total = result.data.total)
+                }
                 is ApiResult.BizError -> {
                     store.clearIfUnauthorized(result.code)
                     _state.update {
@@ -164,7 +168,7 @@ fun CustomersScreen(
                     text = if (state.pool) {
                         "公共池客户，抢领后归属到你名下"
                     } else {
-                        "共 ${state.items.size} 位客户"
+                        "共 ${state.total} 位客户"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

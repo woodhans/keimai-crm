@@ -20,6 +20,7 @@ import {
   message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { DEFAULT_PAGE_SIZE, localTablePagination } from '../../../utils/pagination';
 import dayjs from 'dayjs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ROLE, RULE_SCOPE, roleAllows } from '@keimai/shared';
@@ -48,6 +49,8 @@ export function PerformanceRulesPage(): ReactElement {
   const [form] = Form.useForm<RuleFormValues>();
   const [editing, setEditing] = useState<PerformanceRuleItem | null>(null);
   const [open, setOpen] = useState<boolean>(false);
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const midMonth: boolean = dayjs().date() > 15;
 
   const handleWsEvent = useCallback((): void => {
@@ -162,7 +165,7 @@ export function PerformanceRulesPage(): ReactElement {
           columns={columns}
           dataSource={[...rows]}
           loading={query.isLoading}
-          pagination={{ pageSize: 50 }}
+          pagination={localTablePagination(page, pageSize, rows.length, setPage, setPageSize)}
           size="small"
         />
       </Card>

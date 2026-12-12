@@ -22,8 +22,12 @@ class AuthRepository @Inject constructor(
         val result = callApi { api.login(LoginRequest(account.trim(), password)) }
         return when (result) {
             is ApiResult.Success -> {
-                store.saveSession(result.data)
-                refresher.fetchNonce()
+                // ★ CH-32：会话落盘与 nonce 拉取都不得阻断登录主链路。
+                //   TokenStore 内部已做 Keystore 兜底，这里再包一层 runCatching 防御。
+                runCatching { store.saveSession(result.data) }
+                    .onFailure { android.util.Log.w("AuthRepository", "saveSession failed: ${it.message}") }
+                runCatching { refresher.fetchNonce() }
+                    .onFailure { android.util.Log.w("AuthRepository", "fetchNonce failed: ${it.message}") }
                 ApiResult.Success(Unit)
             }
             is ApiResult.BizError -> result

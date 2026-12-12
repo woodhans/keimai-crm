@@ -32,6 +32,17 @@ export const ROUTE_META: readonly RouteMeta[] = [
   /** 操作日志只读：ADMIN 全量 / SUPERVISOR 所辖。 */
   { path: '/logs', title: '日志', requiredRole: ROLE.SUPERVISOR },
   /**
+   * CH-26 用户管理：ADMIN 全量（主管+业务员）/ SUPERVISOR 仅所辖业务员。
+   * requiredRole=SUPERVISOR ⇒ SALES 菜单不可见、直连被 AuthGuard 打回；
+   * 数据范围由后端 GET /users 按角色收窄（服务端口径）。
+   */
+  { path: '/users', title: '用户管理', requiredRole: ROLE.SUPERVISOR },
+  /**
+   * CH-29 我的（个人中心）：所有已登录角色可见，刻意不设 requiredRole。
+   * 放在 /guide 之前，保持指南条目为数组末位（C8 静态断言）。
+   */
+  { path: '/me', title: '我的' },
+  /**
    * 操作指南（帮助页）：登录即可进入，**刻意不设 requiredRole**。
    *
    * 理由：指南是**说明书**，不是授权边界 —— 内容按章节/块的 roles 精确过滤，

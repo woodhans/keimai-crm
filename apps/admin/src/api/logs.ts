@@ -6,6 +6,7 @@
  */
 
 import { apiGet } from './client';
+import type { Paginated } from '@keimai/shared';
 
 export interface LogQuery {
   readonly userId?: number;
@@ -14,6 +15,9 @@ export interface LogQuery {
   readonly from?: string;
   readonly to?: string;
   readonly limit?: number;
+  /** CH-25 分页参数。 */
+  readonly page?: number;
+  readonly pageSize?: number;
 }
 
 /**
@@ -34,4 +38,9 @@ export interface LogItem {
 
 export function listLogs(query: LogQuery = {}): Promise<readonly LogItem[]> {
   return apiGet<readonly LogItem[]>('/logs', { ...query });
+}
+
+/** CH-25 服务端分页。 */
+export function listLogsPaged(query: LogQuery): Promise<Paginated<LogItem>> {
+  return apiGet<Paginated<LogItem>>('/logs', { ...query });
 }

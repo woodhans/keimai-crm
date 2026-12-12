@@ -10,6 +10,7 @@ import { RuleService } from './rule.service';
 import { PerformanceService } from './performance.service';
 import { parsePutRule, type ResultListQuery } from './performance.dto';
 import { RECALC_TRIGGER } from '@keimai/shared';
+import { parsePageParam, withPagination } from '../../common/pagination';
 
 @Controller('performance')
 export class PerformanceController {
@@ -71,6 +72,8 @@ export class PerformanceController {
     @Query('salesId') salesId: string | undefined,
     @Query('status') status: string | undefined,
     @Query('limit') limit: string | undefined,
+    @Query('page') pageRaw: string | undefined,
+    @Query('pageSize') pageSizeRaw: string | undefined,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<unknown> {
     if (user.role === ROLE.SALES && salesId !== undefined && Number(salesId) !== user.id) {
@@ -83,7 +86,10 @@ export class PerformanceController {
       status: status === undefined ? undefined : (status as SettleStatus),
       limit: limit === undefined ? undefined : Number(limit),
     };
-    return this.performance.list(query);
+    return withPagination(this.performance.list(query), {
+      page: parsePageParam(pageRaw),
+      pageSize: parsePageParam(pageSizeRaw),
+    });
   }
 
   @Post('results/:id/confirm')

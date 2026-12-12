@@ -38,6 +38,12 @@
             </intent-filter>
         </activity>
 
+        <!-- CH-32 诊断页：仅在未捕获异常崩溃时出现，显示堆栈供真机反馈。 -->
+        <activity
+            android:name=".CrashReportActivity"
+            android:exported="false"
+            android:theme="@style/Theme.KeiMai" />
+
         <!-- 拨号期间保活 + 常驻通知；specialUse 是「非标准用途」的官方通道，
              phoneCall 类型要求 App 自身持有通话会话（本项目由系统拨号器承载通话，不满足）。 -->
         <service

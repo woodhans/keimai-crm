@@ -6,6 +6,7 @@
 
 import type { ValueType } from '@keimai/shared';
 import { apiDelete, apiGet, apiPost, apiPostVoid, apiPut } from './client';
+import type { Paginated } from '@keimai/shared';
 
 export interface TagDictionaryItem {
   readonly id: number;
@@ -103,4 +104,9 @@ export function removeBizTag(
     tagInstanceId,
     ...(reason !== undefined ? { reason } : {}),
   });
+}
+
+/** CH-25 服务端分页（标签字典主表）。 */
+export function listDictionaryPaged(page: number, pageSize = 20): Promise<Paginated<TagDictionaryItem>> {
+  return apiGet<Paginated<TagDictionaryItem>>('/tags/dictionary', { page, pageSize });
 }

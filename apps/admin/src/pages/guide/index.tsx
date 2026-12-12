@@ -152,6 +152,7 @@ function ChapterBody({
   const whatBlocks = blocksOfKind(chapter, 'what').filter((b) => isVisible(b.roles, role));
   const howBlocks = blocksOfKind(chapter, 'how').filter((b) => isVisible(b.roles, role));
   const cautionBlocks = blocksOfKind(chapter, 'caution').filter((b) => isVisible(b.roles, role));
+  const faqBlocks = blocksOfKind(chapter, 'faq').filter((b) => isVisible(b.roles, role));
 
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
@@ -191,6 +192,24 @@ function ChapterBody({
                 ))}
               </Space>
             }
+          />
+        </div>
+      ))}
+
+      {faqBlocks.map((block, index) => (
+        <div key={`faq-${String(index)}`}>
+          <Collapse
+            size="small"
+            items={block.items.map((item, i) => {
+              const split = item.indexOf('答：');
+              const question = split > 0 ? item.slice(0, split).replace(/^问：/, '') : item;
+              const answer = split > 0 ? item.slice(split + '答：'.length) : '';
+              return {
+                key: `faq-${String(i)}`,
+                label: <Text strong>{question}</Text>,
+                children: <Paragraph style={{ marginBottom: 0 }}>{answer}</Paragraph>,
+              };
+            })}
           />
         </div>
       ))}

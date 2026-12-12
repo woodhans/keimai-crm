@@ -64,6 +64,19 @@ export const ERROR_CODE = {
   TEMPLATE_CONTENT_INVALID: 42214,
   ATTACHMENT_UPLOAD_RATE_LIMITED: 42903,
   EXCEPTION_FEATURE_DISABLED: 45102,
+
+  /** CH-26 新增（KM-PRD-2026-005）：用户管理。 */
+  DUPLICATE_ACCOUNT: 40930,
+
+  /** CH-29 新增（个人中心 / 短信验证码）。 */
+  PHONE_ALREADY_BOUND: 40931,
+  OLD_PASSWORD_WRONG: 42215,
+  PASSWORD_CONFIRM_MISMATCH: 42216,
+  SMS_CODE_INVALID: 42217,
+  SMS_CODE_EXPIRED: 42218,
+  INVALID_PHONE: 42219,
+  SMS_SEND_TOO_FREQUENT: 42904,
+  SMS_SEND_FAILED: 50002,
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODE)[keyof typeof ERROR_CODE];
@@ -117,6 +130,15 @@ export const ERROR_MESSAGES: Readonly<Record<number, string>> = {
   42903: 'Attachment upload rate limited',
   45101: 'Plain export special approval is disabled',
   45102: 'Exception feature is disabled by default',
+  40930: 'Account already exists',
+  40931: 'Phone number already bound to another account',
+  42215: 'Old password is incorrect',
+  42216: 'New password and confirmation do not match',
+  42217: 'SMS code is incorrect',
+  42218: 'SMS code expired or not sent',
+  42219: 'Invalid phone number',
+  42904: 'SMS code requested too frequently',
+  50002: 'SMS send failed',
   50001: 'Internal server error',
 } as const;
 

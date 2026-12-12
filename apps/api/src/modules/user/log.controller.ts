@@ -5,6 +5,7 @@ import { ROLE } from '@keimai/shared';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireRoles } from '../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../common/guards/roles.guard';
+import { parsePageParam, withPagination } from '../../common/pagination';
 import { LogService } from './log.service';
 import { parseLogQuery } from './log.dto';
 
@@ -21,11 +22,17 @@ export class LogController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('limit') limit?: string,
+    @Query('page') pageRaw?: string,
+    @Query('pageSize') pageSizeRaw?: string,
     @CurrentUser() actor?: AuthenticatedUser,
   ): Promise<unknown> {
-    return this.logs.list(
+    // log.dto 硬上限 200（防全表拉取），分页在该上限内切片；total ≤ 200 是既定口径。
+    const page = parsePageParam(pageRaw);
+    const pageSize = parsePageParam(pageSizeRaw);
+    const source = this.logs.list(
       parseLogQuery({ userId, action, target, from, to, limit }),
       actor as AuthenticatedUser,
     );
+    return withPagination(source, { page, pageSize });
   }
 }

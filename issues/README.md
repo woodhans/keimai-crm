@@ -12,6 +12,7 @@
 | 006 | 快照 issuedAt 逐字比对是脆弱契约（端侧时间类型会偶发 40914） | 中 | OPEN（待拍板） | `apps/api/src/modules/call/call-report.service.ts:26-33` |
 | 007 | 通话列表把 checksum / dedupKey / phoneHash 一并返回客户端 | 低 | OPEN | `apps/api/src/modules/call/call-report.service.ts::list()` |
 | 008 | `verify_android_build.py` 的 mtime 取证基线已过期（本轮 `app/build.gradle.kts` 亦触发） | 低（流程） | OPEN（待 QA 裁决） | `tests/verify_android_build.py` |
+| 009 | 后台缺少业务员 / 业务主管管理页面（新增账号只能改库） | 中（功能缺口） | **已解决**（2026-12-10 / CH-26） | `apps/admin/src/pages/`（无页面）、`apps/api/src/modules/user/user.controller.ts`（无 POST） |
 
 已修复（同日，见 `tests/local_runtime_validation.md`）：
 

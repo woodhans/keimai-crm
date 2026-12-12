@@ -16,6 +16,8 @@ import {
   normalizeImportDate,
   normalizeImportPhone,
   normalizeImportText,
+  normalizePageQuery,
+  type Paginated,
   type CustomerImportRequest,
   type CustomerImportResponse,
   type CustomerActionResponse,
@@ -55,32 +57,43 @@ export class CustomerService {
     @InjectRepository(SysUserEntity) private readonly users: Repository<SysUserEntity>,
   ) {}
 
-  /** 列表按 DataScope 过滤；永不返回明文手机号。 */
+  /**
+   * 列表按 DataScope 过滤；永不返回明文手机号。
+   * CH-27：带 page/pageSize 时返回 Paginated（含 total），不带时保持数组兼容老调用。
+   */
   public async list(
     scope: ScopeClause,
     query: CustomerListQuery,
-  ): Promise<readonly CustomerListItem[]> {
+  ): Promise<readonly CustomerListItem[] | Paginated<CustomerListItem>> {
+    const { page, pageSize } = normalizePageQuery(query);
     const qb = this.scoped(scope).select([
       'c.id',
       'c.name',
+      'c.company',
       'c.phoneMask',
       'c.ownerId',
       'c.poolStatus',
       'c.status',
       'c.version',
     ]);
+    if (query.keyword !== undefined && query.keyword.trim() !== '') {
+      qb.andWhere('c.name LIKE :keyword', { keyword: `%${query.keyword.trim()}%` });
+    }
     if (query.poolStatus !== undefined) {
       qb.andWhere('c.pool_status = :poolStatus', { poolStatus: query.poolStatus });
     }
     if (query.status !== undefined) {
       qb.andWhere('c.status = :status', { status: query.status });
     }
-    qb.orderBy('c.id', 'DESC')
-      .take(Math.min(query.pageSize ?? 50, 200))
-      .skip(((query.page ?? 1) - 1) * Math.min(query.pageSize ?? 50, 200));
-    const rows = await qb.getMany();
+    if (query.assignedOnly === '1' || query.assignedOnly === 1) {
+      qb.andWhere('c.owner_id IS NOT NULL');
+    }
+    qb.orderBy('c.id', 'DESC').take(pageSize).skip((page - 1) * pageSize);
+    const [rows, total] = await qb.getManyAndCount();
     const names = await this.ownerNameMap(rows);
-    return rows.map((row) => this.toListItem(row, names));
+    const items = rows.map((row) => this.toListItem(row, names));
+    if (query.page === undefined && query.pageSize === undefined) return items;
+    return { items, total, page, pageSize };
   }
 
   /** 明细：明文手机号仅 ADMIN，且**无论是否返回明文都记 sys_operation_log**。 */
@@ -224,15 +237,25 @@ export class CustomerService {
     };
   }
 
-  /** 公共池：owner_id IS NULL，不受销售 SELF 范围限制。 */
-  public async pool(query: CustomerListQuery): Promise<readonly CustomerListItem[]> {
-    const rows = await this.customers.find({
+  /**
+   * 公共池：owner_id IS NULL，不受销售 SELF 范围限制。
+   * CH-27：带 page/pageSize 时返回 Paginated（含 total + skip），不带时兼容老调用。
+   */
+  public async pool(
+    query: CustomerListQuery,
+  ): Promise<readonly CustomerListItem[] | Paginated<CustomerListItem>> {
+    const { page, pageSize } = normalizePageQuery(query);
+    const paged = query.page !== undefined || query.pageSize !== undefined;
+    const [rows, total] = await this.customers.findAndCount({
       where: { ownerId: IsNull() },
       select: ['id', 'name', 'phoneMask', 'ownerId', 'poolStatus', 'status', 'version'],
       order: { lastReturnedAt: 'DESC', id: 'DESC' },
-      take: Math.min(query.pageSize ?? 50, 200),
+      take: pageSize,
+      skip: (page - 1) * pageSize,
     });
-    return rows.map((row) => this.toListItem(row, new Map()));
+    const items = rows.map((row) => this.toListItem(row, new Map()));
+    if (!paged) return items;
+    return { items, total, page, pageSize };
   }
 
   /** 抢领：原子条件更新，冲突 40910；冷却 40911 由来源业务员维度判定。 */
@@ -336,6 +359,8 @@ export class CustomerService {
         ownerId: null,
         version: () => 'version + 1',
         poolStatus: 'RETURNED',
+        // CH-28：回收后状态必须回到待分配；此前遗漏导致仍为 ASSIGNED。
+        status: 'PENDING',
         poolReturnSeq: () => 'pool_return_seq + 1',
         monthReturnCount: () => 'month_return_count + 1',
         lastReturnedAt: () => 'NOW(3)',
@@ -378,7 +403,8 @@ export class CustomerService {
         (row.detail as Record<string, unknown>).customerId === id,
     );
     return filtered.map((row) => ({
-      at: row.createdAt.toISOString(),
+      // 历史日志 created_at 可能为 NULL（DDL 为 DEFAULT NULL），必须防御，避免 toISOString 抛错。
+      at: row.createdAt instanceof Date ? row.createdAt.toISOString() : '',
       action: row.action ?? '',
       actorId: row.userId,
       detail: row.detail ?? {},
@@ -397,6 +423,7 @@ export class CustomerService {
     return {
       id: row.id,
       name: row.name,
+      company: row.company ?? null,
       phoneMask: row.phoneMask,
       ownerId: row.ownerId ?? null,
       // bigint 在 MySQL 驱动下可能是 string，统一按字符串键查表，避免姓名丢失。

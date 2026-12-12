@@ -35,13 +35,13 @@ interface ApiService {
         @Query("pageSize") pageSize: Int? = null,
         @Query("status") status: String? = null,
         @Query("poolStatus") poolStatus: String? = null,
-    ): ApiEnvelope<List<CustomerListItemDto>>
+    ): ApiEnvelope<CustomerPageDto>
 
     @GET("customers/pool")
     suspend fun pool(
         @Query("page") page: Int? = null,
         @Query("pageSize") pageSize: Int? = null,
-    ): ApiEnvelope<List<CustomerListItemDto>>
+    ): ApiEnvelope<CustomerPageDto>
 
     @GET("customers/{id}")
     suspend fun customerDetail(@Path("id") id: Long): ApiEnvelope<CustomerDetailDto>

@@ -7,6 +7,7 @@
 
 import type { RuleScope, SettleStatus } from '@keimai/shared';
 import { apiGet, apiGetNullable, apiPost, apiPut } from './client';
+import type { Paginated } from '@keimai/shared';
 
 export interface PerformanceRuleItem {
   readonly id: number;
@@ -56,6 +57,9 @@ export interface ResultQuery {
   readonly salesId?: number;
   readonly status?: SettleStatus;
   readonly limit?: number;
+  /** CH-25 服务端分页参数。 */
+  readonly page?: number;
+  readonly pageSize?: number;
 }
 
 export function listRules(month?: string): Promise<readonly PerformanceRuleItem[]> {
@@ -92,4 +96,9 @@ export function payResult(id: number, voucherNo: string): Promise<PerformanceRes
 
 export function newResultVersion(id: number, reason: string): Promise<PerformanceResultItem> {
   return apiPost<PerformanceResultItem>(`/performance/results/${id}/new-version`, { reason });
+}
+
+/** CH-25 服务端分页（结算单）。 */
+export function listResultsPaged(query: ResultQuery): Promise<Paginated<PerformanceResultItem>> {
+  return apiGet<Paginated<PerformanceResultItem>>('/performance/results', { ...query });
 }

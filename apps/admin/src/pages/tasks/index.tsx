@@ -3,15 +3,15 @@
  * 复用 B1 的 assignCustomer / recycleCustomer；刷新唯一入口 useWsEvent。
  */
 
-import { useCallback, useState, type ReactElement } from 'react';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import {
   Button,
   Card,
   Drawer,
   Input,
-  InputNumber,
   List,
   Modal,
+  Select,
   Space,
   Table,
   Typography,
@@ -23,19 +23,22 @@ import { ROLE, roleAllows } from '@keimai/shared';
 import {
   assignCustomer,
   getTrajectory,
-  listCustomers,
+  listCustomersPaged,
   recycleCustomer,
   type CustomerListItem,
   type TrajectoryItem,
 } from '../../api/customer';
 import { BizError } from '../../api/client';
+import { listUsers, type UserItem } from '../../api/users';
 import { useWsEvent } from '../../hooks/useWsEvent';
 import { useAuthStore } from '../../stores/auth';
+import { DEFAULT_PAGE_SIZE, tablePagination } from '../../utils/pagination';
 
 const { Paragraph, Text } = Typography;
 
 export function TasksPage(): ReactElement {
   const role = useAuthStore((state) => state.role);
+  const currentUserId = useAuthStore((state) => state.user?.id ?? null);
   const canManage: boolean = role !== null && roleAllows(role, ROLE.SUPERVISOR);
   const queryClient = useQueryClient();
   const [assignTarget, setAssignTarget] = useState<CustomerListItem | null>(null);
@@ -45,15 +48,40 @@ export function TasksPage(): ReactElement {
   const [trajectory, setTrajectory] = useState<readonly TrajectoryItem[]>([]);
   const [trajectoryOpen, setTrajectoryOpen] = useState<boolean>(false);
 
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+
   const handleWsEvent = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: ['tasks'] });
   }, [queryClient]);
   useWsEvent(handleWsEvent);
 
-  const query = useQuery({ queryKey: ['tasks'], queryFn: () => listCustomers() });
-  const rows: readonly CustomerListItem[] = (query.data ?? []).filter(
-    (row: CustomerListItem) => row.ownerId !== null,
-  );
+  const query = useQuery({
+    queryKey: ['tasks', page, pageSize],
+    queryFn: () => listCustomersPaged({ assignedOnly: true, page, pageSize }),
+  });
+  const rows: readonly CustomerListItem[] = query.data?.items ?? [];
+
+  /** 改派弹窗可选业务员：ADMIN 全部业务员+主管；SUPERVISOR 仅其下辖业务员。 */
+  const assigneeQuery = useQuery({
+    queryKey: ['assignee-options', role, currentUserId],
+    queryFn: () => listUsers({ page: 1, pageSize: 200, status: 1 }),
+    enabled: assignTarget !== null,
+  });
+  const assigneeOptions = useMemo((): readonly { value: number; label: string }[] => {
+    const all: readonly UserItem[] = assigneeQuery.data?.items ?? [];
+    if (role === ROLE.ADMIN) {
+      return all
+        .filter((u) => u.role === ROLE.SALES || u.role === ROLE.SUPERVISOR)
+        .map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` }));
+    }
+    if (role === ROLE.SUPERVISOR) {
+      return all
+        .filter((u) => u.role === ROLE.SALES && u.supervisorId === currentUserId)
+        .map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` }));
+    }
+    return [];
+  }, [assigneeQuery.data, role, currentUserId]);
 
   function reportError(error: unknown, fallback: string): void {
     message.error(error instanceof BizError ? error.message : fallback);
@@ -66,7 +94,7 @@ export function TasksPage(): ReactElement {
 
   async function doAssign(): Promise<void> {
     if (assignTarget === null || assigneeId === null) {
-      message.warning('请填写业务员 ID');
+      message.warning('请选择要分配的业务员');
       return;
     }
     try {
@@ -180,30 +208,46 @@ export function TasksPage(): ReactElement {
           columns={columns}
           dataSource={[...rows]}
           loading={query.isLoading}
-          pagination={{ pageSize: 50 }}
+          pagination={tablePagination({
+            page,
+            pageSize,
+            total: query.data?.total ?? 0,
+            onPageChange: setPage,
+            onPageSizeChange: setPageSize,
+          })}
           size="small"
         />
       </Card>
 
       <Modal
-        title="分配客户"
+        title={assignTarget !== null ? `分配客户 · ${assignTarget.name}` : '分配客户'}
         open={assignTarget !== null}
         onOk={(): void => {
           void doAssign();
         }}
         onCancel={(): void => setAssignTarget(null)}
+        confirmLoading={assigneeQuery.isLoading}
       >
         <Space direction="vertical" style={{ width: '100%' }}>
           <Space>
-            <Text>业务员 ID</Text>
-            <InputNumber
-              min={1}
+            <Text strong>客户公司名称：</Text>
+            <Text type="secondary">{assignTarget?.company || '—'}</Text>
+          </Space>
+          <Space>
+            <Text>分配给</Text>
+            <Select<number>
+              style={{ width: 260 }}
+              placeholder={role === ROLE.SUPERVISOR ? '选择下辖业务员' : '选择业务员 / 业务主管'}
               value={assigneeId}
-              onChange={(value: number | null): void => setAssigneeId(value)}
+              options={[...assigneeOptions]}
+              showSearch
+              optionFilterProp="label"
+              loading={assigneeQuery.isLoading}
+              onChange={(value: number): void => setAssigneeId(value)}
             />
           </Space>
           <Input
-            placeholder="原因（可选）"
+            placeholder="备注（可选）"
             value={assignReason}
             onChange={(event): void => setAssignReason(event.target.value)}
           />

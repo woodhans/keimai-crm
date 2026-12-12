@@ -18,6 +18,8 @@ import { TemplatesPage } from '../pages/templates';
 import { TemplatesMyPage } from '../pages/templates-my';
 import { TemplatesCustodyPage } from '../pages/templates-custody';
 import { LogsPage } from '../pages/logs';
+import { UsersPage } from '../pages/users';
+import { MePage } from '../pages/me';
 import { GuidePage } from '../pages/guide';
 
 /** 页面级门槛统一由 meta 给出，避免路由表再维护一份角色口径。 */
@@ -56,6 +58,8 @@ export const router: ReturnType<typeof createBrowserRouter> = createBrowserRoute
         element: guarded('/templates/custody', <TemplatesCustodyPage />),
       },
       { path: 'logs', element: guarded('/logs', <LogsPage />) },
+      { path: 'users', element: guarded('/users', <UsersPage />) },
+      { path: 'me', element: guarded('/me', <MePage />) },
       { path: 'guide', element: guarded('/guide', <GuidePage />) },
       { path: '*', element: <Navigate to="/" replace /> },
     ],

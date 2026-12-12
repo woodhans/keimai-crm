@@ -6,10 +6,18 @@
 import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { Button, Card, Drawer, List, Space, Table, Tag, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { DEFAULT_PAGE_SIZE, tablePagination } from '../../utils/pagination';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { claimCustomer, getCustomer, getTrajectory, type TrajectoryItem } from '../../api/customer';
-import { listPoolItems, type PoolItem } from '../../api/pool';
+import {
+  claimCustomer,
+  getCustomer,
+  getTrajectory,
+  type CustomerDetail,
+  type TrajectoryItem,
+} from '../../api/customer';
+import { listPoolItemsPaged, type PoolItem } from '../../api/pool';
 import { BizError } from '../../api/client';
+import { CustomerDetailDrawer } from '../../components/CustomerDetailDrawer';
 import { useWsEvent } from '../../hooks/useWsEvent';
 
 const { Paragraph, Text } = Typography;
@@ -29,17 +37,24 @@ function comparePool(a: PoolItem, b: PoolItem): number {
 
 export function PoolPage(): ReactElement {
   const queryClient = useQueryClient();
+  const [detail, setDetail] = useState<CustomerDetail | null>(null);
+  const [detailOpen, setDetailOpen] = useState<boolean>(false);
   const [trajectory, setTrajectory] = useState<readonly TrajectoryItem[]>([]);
   const [trajectoryOpen, setTrajectoryOpen] = useState<boolean>(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const handleWsEvent = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: ['pool'] });
   }, [queryClient]);
   useWsEvent(handleWsEvent);
 
-  const query = useQuery({ queryKey: ['pool'], queryFn: () => listPoolItems() });
+  const query = useQuery({
+    queryKey: ['pool', page, pageSize],
+    queryFn: () => listPoolItemsPaged(page, pageSize),
+  });
   const rows: readonly PoolItem[] = useMemo(
-    () => [...(query.data ?? [])].sort(comparePool),
+    () => [...(query.data?.items ?? [])].sort(comparePool),
     [query.data],
   );
 
@@ -57,6 +72,16 @@ export function PoolPage(): ReactElement {
       void queryClient.invalidateQueries({ queryKey: ['customers'] });
     } catch (error: unknown) {
       reportError(error, '抢领失败');
+    }
+  }
+
+  /** 详情与客户资料页完全同源：同一个 CustomerDetailDrawer + 同一个 getCustomer。 */
+  async function openDetail(id: number): Promise<void> {
+    try {
+      setDetail(await getCustomer(id));
+      setDetailOpen(true);
+    } catch (error: unknown) {
+      reportError(error, '读取客户详情失败');
     }
   }
 
@@ -96,9 +121,17 @@ export function PoolPage(): ReactElement {
     {
       title: '操作',
       key: 'actions',
-      width: 180,
+      width: 240,
       render: (_value: unknown, row: PoolItem) => (
         <Space size="small">
+          <Button
+            size="small"
+            onClick={(): void => {
+              void openDetail(row.id);
+            }}
+          >
+            详情
+          </Button>
           <Button
             size="small"
             type="primary"
@@ -132,10 +165,21 @@ export function PoolPage(): ReactElement {
           columns={columns}
           dataSource={[...rows]}
           loading={query.isLoading}
-          pagination={{ pageSize: 50 }}
+          pagination={tablePagination({
+            page,
+            pageSize,
+            total: query.data?.total ?? 0,
+            onPageChange: setPage,
+            onPageSizeChange: setPageSize,
+          })}
           size="small"
         />
       </Card>
+      <CustomerDetailDrawer
+        detail={detail}
+        open={detailOpen}
+        onClose={(): void => setDetailOpen(false)}
+      />
       <Drawer
         title="客户轨迹"
         open={trajectoryOpen}

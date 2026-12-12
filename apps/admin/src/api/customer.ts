@@ -12,11 +12,14 @@ import type {
   CustomerImportResponse,
   CustomerRecycleRequest,
 } from '@keimai/shared';
+import type { Paginated } from '@keimai/shared';
 import { apiGet, apiPost } from './client';
 
 export interface CustomerListItem {
   readonly id: number;
   readonly name: string;
+  /** 企业名称（CH-28 分配弹窗只读展示）。 */
+  readonly company: string | null;
   readonly phoneMask: string;
   readonly ownerId: number | null;
   /** 归属业务员姓名（sys_user.name）；公共池（ownerId=null）为 null。 */
@@ -49,18 +52,44 @@ export interface TrajectoryItem {
 }
 
 export interface CustomerListQuery {
+  /** CH-28：客户姓名模糊搜索（避开 Function.name 冲突，服务端字段名为 keyword）。 */
+  readonly keyword?: string;
   readonly poolStatus?: string;
   readonly status?: string;
+  /** CH-27：仅已分配客户（任务页）。 */
+  readonly assignedOnly?: boolean;
   readonly page?: number;
   readonly pageSize?: number;
 }
 
+/** 把 DTO 转成 axios 可接受的查询参数：boolean -> 0/1（后端隐式转换回 boolean）。 */
+function toQuery(query: CustomerListQuery): Record<string, string | number | undefined> {
+  const { assignedOnly, ...rest } = query;
+  return {
+    ...rest,
+    ...(assignedOnly !== undefined ? { assignedOnly: assignedOnly ? 1 : 0 } : {}),
+  };
+}
+
+/** 老调用（不带分页参数）保持返回数组。 */
 export function listCustomers(query: CustomerListQuery = {}): Promise<readonly CustomerListItem[]> {
-  return apiGet<readonly CustomerListItem[]>('/customers', { ...query });
+  return apiGet<readonly CustomerListItem[]>('/customers', toQuery(query));
+}
+
+/** CH-27 服务端分页：后端返回 { items, total, page, pageSize }。 */
+export function listCustomersPaged(
+  query: CustomerListQuery,
+): Promise<Paginated<CustomerListItem>> {
+  return apiGet<Paginated<CustomerListItem>>('/customers', toQuery(query));
 }
 
 export function listPool(query: CustomerListQuery = {}): Promise<readonly CustomerListItem[]> {
-  return apiGet<readonly CustomerListItem[]>('/customers/pool', { ...query });
+  return apiGet<readonly CustomerListItem[]>('/customers/pool', toQuery(query));
+}
+
+/** CH-27 公共池服务端分页。 */
+export function listPoolPaged(query: CustomerListQuery): Promise<Paginated<CustomerListItem>> {
+  return apiGet<Paginated<CustomerListItem>>('/customers/pool', toQuery(query));
 }
 
 export function getCustomer(id: number): Promise<CustomerDetail> {

@@ -45,3 +45,13 @@ Thumbs.db
 # Runtime scratch
 tmp/
 temp/
+
+# Turborepo 本地构建缓存（机器相关，体积大且含构建产物快照，不应入库）
+.turbo/
+
+# AI 助手工作日志与临时探测脚本（本地留存，含内部讨论，不应入库）
+.workbuddy/
+
+# 部署用真实密钥文件（仓库内只保留 .env.example / *.example 模板）
+env.txt
+deploy/env.txt

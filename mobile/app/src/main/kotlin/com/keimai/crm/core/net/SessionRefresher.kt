@@ -31,15 +31,15 @@ class SessionRefresher @Inject constructor(
     /** 返回 true 表示已拿到新的 access token；刷新令牌失效时清空会话，让 UI 退回登录页。 */
     suspend fun refresh(): Boolean = mutex.withLock {
         val refreshToken = store.refreshToken ?: return@withLock false
-        // 显式传 serializer：reified 的 encodeToString(value) 在本工程可见性下不成立。
-        val body = json.encodeToString(RefreshRequest.serializer(), RefreshRequest(refreshToken))
-            .toRequestBody(JSON_MEDIA)
-        val request = Request.Builder()
-            .url("${store.baseUrl}${AppConfig.API_PREFIX}/auth/refresh")
-            .post(body)
-            .build()
-
         val refreshed = try {
+            // ★ CH-32：URL 构造（含 baseUrl 的 Keystore 读取）与序列化都放进 try。
+            // 显式传 serializer：reified 的 encodeToString(value) 在本工程可见性下不成立。
+            val body = json.encodeToString(RefreshRequest.serializer(), RefreshRequest(refreshToken))
+                .toRequestBody(JSON_MEDIA)
+            val request = Request.Builder()
+                .url("${store.baseUrl}${AppConfig.API_PREFIX}/auth/refresh")
+                .post(body)
+                .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     if (response.code == 401) store.clearSession()
@@ -65,6 +65,10 @@ class SessionRefresher @Inject constructor(
         } catch (error: IOException) {
             Log.w(TAG, "refresh failed: ${error.message}")
             false
+        } catch (error: Throwable) {
+            // ★ CH-32：任意非 IO 异常（Keystore / 序列化）都按刷新失败处理，绝不外泄。
+            Log.w(TAG, "refresh failed (non-IO): ${error.javaClass.simpleName} ${error.message}")
+            false
         }
 
         if (refreshed) fetchNonce()
@@ -73,11 +77,13 @@ class SessionRefresher @Inject constructor(
 
     /** 拉取一次性签名 nonce（@Public，无需鉴权）。失败不阻断主链路。 */
     suspend fun fetchNonce(): Boolean = mutex.withLock {
-        val request = Request.Builder()
-            .url("${store.baseUrl}${AppConfig.API_PREFIX}/auth/nonce")
-            .get()
-            .build()
         try {
+            // ★ CH-32：baseUrl 读取（含 Keystore 解密）必须放进 try —— 原实现在 try 外求值，
+            //   OPPO Keystore 异常会抛非 IOException 直接崩掉登录协程。
+            val request = Request.Builder()
+                .url("${store.baseUrl}${AppConfig.API_PREFIX}/auth/nonce")
+                .get()
+                .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withLock false
                 val envelope = json.decodeFromString<ApiEnvelope<NonceResponse>>(
@@ -90,6 +96,10 @@ class SessionRefresher @Inject constructor(
             }
         } catch (error: IOException) {
             Log.w(TAG, "nonce fetch failed: ${error.message}")
+            false
+        } catch (error: Throwable) {
+            // ★ CH-32：Keystore / 序列化等任意异常都不得阻断登录主链路。
+            Log.w(TAG, "nonce fetch failed (non-IO): ${error.javaClass.simpleName} ${error.message}")
             false
         }
     }

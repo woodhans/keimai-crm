@@ -20,6 +20,7 @@ import {
   message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { DEFAULT_PAGE_SIZE, localTablePagination } from '../../utils/pagination';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ROLE, VALUE_TYPE, roleAllows, type ValueType } from '@keimai/shared';
 import {
@@ -58,6 +59,8 @@ export function TagsPage(): ReactElement {
   const [customerId, setCustomerId] = useState<number | null>(null);
   const [selectedTagIds, setSelectedTagIds] = useState<readonly number[]>([]);
   const [values, setValues] = useState<Readonly<Record<number, string>>>({});
+  const [dictPage, setDictPage] = useState<number>(1);
+  const [dictPageSize, setDictPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const handleWsEvent = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: ['tags'] });
@@ -231,7 +234,13 @@ export function TagsPage(): ReactElement {
           columns={columns}
           dataSource={[...dictionary]}
           loading={dictQuery.isLoading}
-          pagination={{ pageSize: 50 }}
+          pagination={localTablePagination(
+            dictPage,
+            dictPageSize,
+            dictionary.length,
+            setDictPage,
+            setDictPageSize,
+          )}
           size="small"
         />
       </Card>

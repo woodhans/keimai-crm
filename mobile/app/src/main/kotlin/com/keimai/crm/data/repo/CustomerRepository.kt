@@ -5,7 +5,7 @@ import com.keimai.crm.core.net.ApiService
 import com.keimai.crm.core.net.CustomerActionDto
 import com.keimai.crm.core.net.CustomerClaimRequest
 import com.keimai.crm.core.net.CustomerDetailDto
-import com.keimai.crm.core.net.CustomerListItemDto
+import com.keimai.crm.core.net.CustomerPageDto
 import com.keimai.crm.core.net.TrajectoryDto
 import com.keimai.crm.core.net.callApi
 import javax.inject.Inject
@@ -21,10 +21,10 @@ class CustomerRepository @Inject constructor(
     private val api: ApiService,
 ) {
 
-    suspend fun myCustomers(page: Int = 1, pageSize: Int = 50): ApiResult<List<CustomerListItemDto>> =
+    suspend fun myCustomers(page: Int = 1, pageSize: Int = 50): ApiResult<CustomerPageDto> =
         callApi { api.customers(page = page, pageSize = pageSize) }
 
-    suspend fun pool(page: Int = 1, pageSize: Int = 50): ApiResult<List<CustomerListItemDto>> =
+    suspend fun pool(page: Int = 1, pageSize: Int = 50): ApiResult<CustomerPageDto> =
         callApi { api.pool(page = page, pageSize = pageSize) }
 
     suspend fun detail(customerId: Long): ApiResult<CustomerDetailDto> =

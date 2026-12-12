@@ -12,6 +12,7 @@ import type {
 } from '@keimai/shared';
 import type { TemplateType } from '@keimai/shared';
 import { apiDelete, apiGet, apiGetNullable, apiPost, apiPut } from './client';
+import type { Paginated } from '@keimai/shared';
 
 export interface TemplateItem {
   readonly id: number;
@@ -113,4 +114,22 @@ export function publishTemplate(id: number, body: PublishTemplateRequest): Promi
 /** 离职代管清单（ADMIN 独享）。 */
 export function listAdminCustody(): Promise<readonly TemplateItem[]> {
   return apiGet<readonly TemplateItem[]>('/templates/admin-custody');
+}
+
+/** CH-25 服务端分页（模板库主表）。 */
+export function listTemplatesPaged(
+  page: number,
+  pageSize = 20,
+  scope?: string,
+): Promise<Paginated<TemplateItem>> {
+  return apiGet<Paginated<TemplateItem>>('/templates', {
+    page,
+    pageSize,
+    ...(scope !== undefined ? { scope } : {}),
+  });
+}
+
+/** CH-25 服务端分页（离职代管）。 */
+export function listAdminCustodyPaged(page: number, pageSize = 20): Promise<Paginated<TemplateItem>> {
+  return apiGet<Paginated<TemplateItem>>('/templates/admin-custody', { page, pageSize });
 }

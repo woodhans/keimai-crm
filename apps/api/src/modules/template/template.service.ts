@@ -95,10 +95,16 @@ export class TemplateService {
     return saved;
   }
 
-  /** 列表：PUBLIC 全员 + PRIVATE 本人；DEPT 分区不启用。 */
-  public async list(actor: AuthenticatedUser): Promise<readonly TemplateEntity[]> {
+  /** 列表：PUBLIC 全员 + PRIVATE 本人；DEPT 分区不启用。
+   * CH-25：可选 scope 过滤（templates-my 页只需 PRIVATE），take 放宽以支撑服务端分页。
+   */
+  public async list(
+    actor: AuthenticatedUser,
+    scope?: string,
+  ): Promise<readonly TemplateEntity[]> {
     const rows = await this.templates.find({ order: { id: 'DESC' }, take: 500 });
-    return rows.filter((row) => isVisible(row, actor.id));
+    const visible = rows.filter((row) => isVisible(row, actor.id));
+    return scope === undefined ? visible : visible.filter((row) => row.scope === scope);
   }
 
   /** 每类系统默认行（PUBLIC+GLOBAL+is_system_default=1）。 */
