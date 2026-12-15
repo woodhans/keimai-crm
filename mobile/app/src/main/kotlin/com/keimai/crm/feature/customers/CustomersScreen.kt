@@ -50,6 +50,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** 总页数：向上取整，空列表也保留 1 页，供 UI 直接展示第 1/N 页。 */
+internal fun totalPages(total: Int, pageSize: Int): Int =
+    if (total <= 0) 1 else (total + pageSize - 1) / pageSize
+
 @HiltViewModel
 class CustomersViewModel @Inject constructor(
     private val repo: CustomerRepository,
@@ -60,27 +64,45 @@ class CustomersViewModel @Inject constructor(
         val pool: Boolean = false,
         val loading: Boolean = false,
         val items: List<CustomerListItemDto> = emptyList(),
-        /** 服务端分页 total：列表只取第一页，客户总数不能用当前页条数代替。 */
+        /** 服务端分页 total：客户总数不能用当前页条数代替。 */
         val total: Int = 0,
+        /** 公共池当前页（1-based）；我的客户不分页，恒为 1。 */
+        val page: Int = 1,
         val error: String? = null,
         val claimingId: Long? = null,
         val notice: String? = null,
-    )
+    ) {
+        /** 总页数；无数据时至少 1 页。 */
+        val totalPages: Int
+            get() = totalPages(total, PAGE_SIZE)
+    }
+
+    companion object {
+        private const val PAGE_SIZE = 50
+    }
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     init {
-        load(false)
+        load(false, 1)
     }
 
     fun switchTab(pool: Boolean) {
         if (_state.value.pool == pool) return
-        _state.update { it.copy(pool = pool, items = emptyList(), total = 0) }
-        load(pool)
+        _state.update { it.copy(pool = pool, items = emptyList(), total = 0, page = 1) }
+        load(pool, 1)
     }
 
-    fun refresh() = load(_state.value.pool)
+    fun refresh() = load(_state.value.pool, _state.value.page)
+
+    /** 公共池翻页；边界由 UI 侧按钮 enabled 控制，这里再兜一层。 */
+    fun goPage(page: Int) {
+        val target = page.coerceIn(1, _state.value.totalPages)
+        if (target == _state.value.page) return
+        _state.update { it.copy(page = target) }
+        load(_state.value.pool, target)
+    }
 
     fun clearNotice() = _state.update { it.copy(notice = null) }
 
@@ -91,7 +113,7 @@ class CustomersViewModel @Inject constructor(
             when (val result = repo.claim(item.id, item.version)) {
                 is ApiResult.Success -> {
                     _state.update { it.copy(claimingId = null, notice = "抢领成功：${item.name}") }
-                    load(_state.value.pool)
+                    load(_state.value.pool, _state.value.page)
                 }
 
                 is ApiResult.BizError -> {
@@ -108,10 +130,14 @@ class CustomersViewModel @Inject constructor(
         }
     }
 
-    private fun load(pool: Boolean) {
+    private fun load(pool: Boolean, page: Int) {
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            val result = if (pool) repo.pool() else repo.myCustomers()
+            val result = if (pool) {
+                repo.pool(page = page, pageSize = PAGE_SIZE)
+            } else {
+                repo.myCustomers(page = page, pageSize = PAGE_SIZE)
+            }
             when (result) {
                 is ApiResult.Success -> _state.update {
                     it.copy(loading = false, items = result.data.items, total = result.data.total)
@@ -166,7 +192,7 @@ fun CustomersScreen(
             ) {
                 Text(
                     text = if (state.pool) {
-                        "公共池客户，抢领后归属到你名下"
+                        "公共池 ${state.total} 位 · 第 ${state.page}/${state.totalPages} 页"
                     } else {
                         "共 ${state.total} 位客户"
                     },
@@ -174,6 +200,20 @@ fun CustomersScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
+                if (state.pool) {
+                    IconButton(
+                        onClick = { viewModel.goPage(state.page - 1) },
+                        enabled = state.page > 1 && !state.loading,
+                    ) {
+                        Text("‹", style = MaterialTheme.typography.titleLarge)
+                    }
+                    IconButton(
+                        onClick = { viewModel.goPage(state.page + 1) },
+                        enabled = state.page < state.totalPages && !state.loading,
+                    ) {
+                        Text("›", style = MaterialTheme.typography.titleLarge)
+                    }
+                }
                 IconButton(onClick = viewModel::refresh) {
                     Icon(imageVector = Icons.Default.Refresh, contentDescription = "刷新")
                 }
