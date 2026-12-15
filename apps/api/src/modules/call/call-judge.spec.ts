@@ -157,12 +157,16 @@ describe('dedup 幂等（服务层）', () => {
     const tokens = { findOne: vi.fn(), save: vi.fn() };
     const customers = { count: vi.fn() };
     const users = { find: vi.fn().mockResolvedValue([]) };
+    const aes = { encrypt: vi.fn((v: string) => `enc:${v}`), decrypt: vi.fn((v: string) => v) };
+    const blind = { blindIndex: vi.fn((v: string) => `hash:${v}`) };
     return {
       service: new CallReportService(
         tokens as never,
         sessions as never,
         customers as never,
         users as never,
+        aes as never,
+        blind as never,
       ),
       sessions,
       tokens,
@@ -261,6 +265,8 @@ describe('ISSUE-005/007 通话数据范围与列表字段裁剪', () => {
     };
     const tokens = { findOne: vi.fn(), save: vi.fn() };
     const customers = { count: vi.fn() };
+    const aes = { encrypt: vi.fn((v: string) => `enc:${v}`), decrypt: vi.fn((v: string) => v) };
+    const blind = { blindIndex: vi.fn((v: string) => `hash:${v}`) };
     return {
       qb,
       sessions,
@@ -270,6 +276,8 @@ describe('ISSUE-005/007 通话数据范围与列表字段裁剪', () => {
         sessions as never,
         customers as never,
         users as never,
+        aes as never,
+        blind as never,
       ),
     };
   }

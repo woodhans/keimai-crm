@@ -55,9 +55,14 @@ class AppViewModel @Inject constructor(
         _message.value = null
     }
 
-    fun dial(customerId: Long, customerName: String) {
+    fun dial(
+        customerId: Long,
+        customerName: String,
+        phone: String? = null,
+        phoneIndex: Int? = null,
+    ) {
         viewModelScope.launch {
-            when (val result = coordinator.dial(customerId, customerName)) {
+            when (val result = coordinator.dial(customerId, customerName, phone, phoneIndex)) {
                 is ApiResult.Success -> Unit
                 is ApiResult.BizError -> _message.value = describe(result.code, result.message)
                 is ApiResult.NetworkError -> _message.value = "网络异常，无法签发通话令牌"

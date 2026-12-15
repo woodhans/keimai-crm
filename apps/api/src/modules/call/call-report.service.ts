@@ -16,6 +16,8 @@ import {
   type CallReportRequest,
   type CallReportResponse,
 } from '@keimai/shared';
+import { AesGcmService } from '../../common/crypto/aes-gcm.service';
+import { HmacBlindIndexService } from '../../common/crypto/hmac-blind-index.service';
 import { BizException } from '../../common/filters/biz.exception';
 import type { AuthenticatedUser } from '../../common/guards/roles.guard';
 import { CustomerEntity } from '../customer/customer.entity';
@@ -60,6 +62,10 @@ export function toCallSessionListItem(row: CallSessionEntity): CallSessionListIt
     reviewStatus: row.reviewStatus,
     isCountedPerformance: row.isCountedPerformance,
     ownershipValid: row.ownershipValid,
+    dialedPhoneMask: row.dialedPhoneMask,
+    note: row.note,
+    noteUpdatedAt: row.noteUpdatedAt,
+    noteUpdatedBy: row.noteUpdatedBy,
     reportedAt: row.reportedAt,
   };
 }
@@ -75,6 +81,8 @@ export class CallReportService {
     private readonly customers: Repository<CustomerEntity>,
     @InjectRepository(SysUserEntity)
     private readonly users: Repository<SysUserEntity>,
+    private readonly aes: AesGcmService,
+    private readonly blind: HmacBlindIndexService,
   ) {}
 
   /** 首次入账；重复上报只返回既有记录。 */
@@ -109,6 +117,11 @@ export class CallReportService {
       throw new BizException(ERROR_CODE.CALL_TOKEN_INVALID);
     }
     if (token.phoneHash !== payload.phoneHash) {
+      throw new BizException(ERROR_CODE.CALL_TOKEN_INVALID);
+    }
+    // V2.3：新端回带被叫号码时，必须与令牌盲索引一致；老端不回带则跳过。
+    const dialedPhone = payload.dialedPhone?.trim() ?? '';
+    if (dialedPhone !== '' && this.blind.blindIndex(dialedPhone) !== token.phoneHash) {
       throw new BizException(ERROR_CODE.CALL_TOKEN_INVALID);
     }
 
@@ -146,6 +159,12 @@ export class CallReportService {
       customerId: payload.customerId,
       salesId: token.salesId,
       phoneHash: payload.phoneHash,
+      dialedPhoneEnc:
+        dialedPhone === '' ? null : Buffer.from(this.aes.encrypt(dialedPhone), 'utf8'),
+      dialedPhoneMask: dialedPhone === '' ? null : AesGcmService.mask(dialedPhone),
+      note: null,
+      noteUpdatedAt: null,
+      noteUpdatedBy: null,
       direction: payload.direction,
       dialAt,
       callDateMs: payload.callDateMs,
@@ -244,6 +263,42 @@ export class CallReportService {
   public async detail(id: number, user: AuthenticatedUser): Promise<CallSessionEntity> {
     const row = await this.sessions.findOne({ where: { id } });
     if (row === null) throw new BizException(ERROR_CODE.NOT_FOUND);
+    await this.assertRowScope(row, user);
+    return row;
+  }
+
+  /** V2.3：通话备注；SALES 只能改本人，主管/管理员按所辖范围可改。 */
+  public async updateNote(id: number, note: string, user: AuthenticatedUser): Promise<void> {
+    const row = await this.sessions.findOne({ where: { id } });
+    if (row === null) throw new BizException(ERROR_CODE.NOT_FOUND);
+    await this.assertRowScope(row, user);
+    const text = note.trim().slice(0, 500);
+    await this.sessions.update(id, {
+      note: text === '' ? null : text,
+      noteUpdatedAt: new Date(),
+      noteUpdatedBy: user.id,
+    });
+  }
+
+  /** V2.3：续拨目标；老记录未留存号码时返回 NOT_FOUND，前端提示「历史通话无可用号码」。 */
+  public async redialPhone(
+    id: number,
+    user: AuthenticatedUser,
+  ): Promise<{ readonly customerId: number; readonly phone: string }> {
+    const row = await this.sessions.findOne({ where: { id } });
+    if (row === null) throw new BizException(ERROR_CODE.NOT_FOUND);
+    await this.assertRowScope(row, user);
+    if (row.dialedPhoneEnc === null || row.customerId === null) {
+      throw new BizException(ERROR_CODE.NOT_FOUND);
+    }
+    return {
+      customerId: row.customerId,
+      phone: this.aes.decrypt(row.dialedPhoneEnc.toString('utf8')),
+    };
+  }
+
+  /** 单条记录范围校验，详情 / 备注 / 续拨共用同一口径。 */
+  private async assertRowScope(row: CallSessionEntity, user: AuthenticatedUser): Promise<void> {
     if (user.role === ROLE.SALES && row.salesId !== user.id) {
       throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
     }
@@ -253,7 +308,6 @@ export class CallReportService {
         throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
       }
     }
-    return row;
   }
 
   /** 与 DataScopeInterceptor 的 SUPERVISED 口径一致：sys_user.supervisor_id = 当前主管。 */

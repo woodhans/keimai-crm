@@ -65,6 +65,15 @@ export class CallSessionEntity {
 
   @Column({ type: 'bigint', name: 'sales_id' }) @Index('idx_sales_month_valid') salesId!: number;
   @Column({ type: 'char', length: 64, name: 'phone_hash' }) phoneHash!: string;
+  /** V2.3：实际拨打号码密文，供通话记录续拨；老记录为 null。 */
+  @Column({ type: 'varbinary', length: 256, nullable: true, name: 'dialed_phone_enc' })
+  dialedPhoneEnc!: Buffer | null;
+  @Column({ type: 'varchar', length: 32, nullable: true, name: 'dialed_phone_mask' })
+  dialedPhoneMask!: string | null;
+  @Column({ type: 'varchar', length: 500, nullable: true }) note!: string | null;
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'note_updated_at' })
+  noteUpdatedAt!: Date | null;
+  @Column({ type: 'bigint', nullable: true, name: 'note_updated_by' }) noteUpdatedBy!: number | null;
   @Column({ type: 'varchar', length: 12 }) direction!: string;
   @Column({ type: 'datetime', precision: 3, name: 'dial_at' })
   @Index('idx_sales_date')

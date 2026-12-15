@@ -15,6 +15,7 @@ import com.keimai.crm.core.config.AppConfig
 import com.keimai.crm.core.crypto.ReportSigner
 import com.keimai.crm.core.net.ApiResult
 import com.keimai.crm.core.net.ErrorCodes
+import com.keimai.crm.core.net.CallTokenResponse
 import com.keimai.crm.core.net.SessionRefresher
 import com.keimai.crm.core.net.TokenStore
 import com.keimai.crm.core.time.TimeUtil
@@ -84,6 +85,8 @@ class CallCoordinator @Inject constructor(
     private data class ActiveCall(
         val session: OpenCallSessionEntity,
         val phonePlain: String,
+        /** V2.3：本次实际拨打号码，通话结束后随上报回传并加密留存。 */
+        val dialedPhone: String? = null,
         var answeredAtMs: Long? = null,
         var endedAtMs: Long? = null,
         var observer: ContentObserver? = null,
@@ -92,19 +95,52 @@ class CallCoordinator @Inject constructor(
 
     // ---------------------------------------------------------------- 拨号
 
-    suspend fun dial(customerId: Long, customerName: String): ApiResult<Unit> = mutex.withLock {
+    /** V2.3：可指定客户资料中的某个号码；不传时服务端使用首号。 */
+    suspend fun dial(
+        customerId: Long,
+        customerName: String,
+        phone: String? = null,
+        phoneIndex: Int? = null,
+    ): ApiResult<Unit> = mutex.withLock {
         if (active != null) {
             return@withLock ApiResult.BizError(ErrorCodes.VALIDATION_FAILED, "已有通话进行中")
         }
-        val salesId = store.userId
-            ?: return@withLock ApiResult.BizError(ErrorCodes.UNAUTHORIZED, "未登录")
-
-        val issued = when (val result = calls.issueToken(customerId)) {
+        val issued = when (val result = calls.issueToken(customerId, phone, phoneIndex)) {
             is ApiResult.Success -> result.data
             is ApiResult.BizError -> return@withLock result
             is ApiResult.NetworkError -> return@withLock result
         }
+        startCall(customerId, customerName, issued)
+    }
 
+    /** V2.3：通话记录续拨。历史记录无号码时服务端返回 NOT_FOUND。 */
+    suspend fun redial(
+        callSessionId: Long,
+        customerId: Long?,
+        customerName: String,
+    ): ApiResult<Unit> = mutex.withLock {
+        if (active != null) {
+            return@withLock ApiResult.BizError(ErrorCodes.VALIDATION_FAILED, "已有通话进行中")
+        }
+        if (customerId === null) {
+            return@withLock ApiResult.BizError(ErrorCodes.NOT_FOUND, "历史通话无可用号码")
+        }
+        val issued = when (val result = calls.redial(callSessionId)) {
+            is ApiResult.Success -> result.data
+            is ApiResult.BizError -> return@withLock result
+            is ApiResult.NetworkError -> return@withLock result
+        }
+        startCall(customerId, customerName, issued)
+    }
+
+    /** 签发成功后启动拨号与采集；调用方必须持有 mutex。 */
+    private suspend fun startCall(
+        customerId: Long,
+        customerName: String,
+        issued: CallTokenResponse,
+    ): ApiResult<Unit> {
+        val salesId = store.userId
+            ?: return ApiResult.BizError(ErrorCodes.UNAUTHORIZED, "未登录")
         val now = System.currentTimeMillis()
         val row = OpenCallSessionEntity(
             clientRequestId = UUID.randomUUID().toString(),
@@ -124,7 +160,11 @@ class CallCoordinator @Inject constructor(
         )
         sessions.upsert(row)
 
-        val call = ActiveCall(session = row, phonePlain = issued.phone)
+        val call = ActiveCall(
+            session = row,
+            phonePlain = issued.phone,
+            dialedPhone = issued.phone,
+        )
         active = call
         startForegroundService()
         startStateWatcher(call)
@@ -134,9 +174,9 @@ class CallCoordinator @Inject constructor(
         if (!launchDialer(issued.phone)) {
             cleanup(call, deleteSession = true)
             _state.value = CallUiState.Failed("无法唤起拨号界面")
-            return@withLock ApiResult.BizError(ErrorCodes.INTERNAL_ERROR, "无法唤起拨号界面")
+            return ApiResult.BizError(ErrorCodes.INTERNAL_ERROR, "无法唤起拨号界面")
         }
-        ApiResult.Success(Unit)
+        return ApiResult.Success(Unit)
     }
 
     private fun launchDialer(phone: String): Boolean {
@@ -196,7 +236,7 @@ class CallCoordinator @Inject constructor(
                 _state.value = CallUiState.Failed("未采集到通话记录，本次不计入")
                 return@withLock
             }
-            enqueue(call.session, collected)
+            enqueue(call.session, collected, dialedPhone = call.dialedPhone)
             cleanup(call, deleteSession = true)
             _state.value = CallUiState.Collected(
                 "已记录 ${TimeUtil.formatDuration(collected.durationSec)}（${collected.dataSource}，${collected.confidence}）",
@@ -229,7 +269,11 @@ class CallCoordinator @Inject constructor(
         }
     }
 
-    private suspend fun enqueue(session: OpenCallSessionEntity, collected: CollectedCall) {
+    private suspend fun enqueue(
+        session: OpenCallSessionEntity,
+        collected: CollectedCall,
+        dialedPhone: String? = null,
+    ) {
         val key = signingKey()
         val request = CallReportFactory.build(
             session = session,
@@ -237,6 +281,7 @@ class CallCoordinator @Inject constructor(
             appVersion = AppConfig.appVersion,
             signingKey = key,
             offline = !isOnline(),
+            dialedPhone = dialedPhone,
         )
         queue.enqueue(request)
     }

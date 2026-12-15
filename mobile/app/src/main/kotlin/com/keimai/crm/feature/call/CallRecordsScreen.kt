@@ -11,17 +11,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -55,12 +61,14 @@ import javax.inject.Inject
 class CallRecordsViewModel @Inject constructor(
     private val repo: CallRepository,
     private val store: TokenStore,
+    private val coordinator: CallCoordinator,
 ) : ViewModel() {
 
     data class UiState(
         val loading: Boolean = false,
         val items: List<CallSessionDto> = emptyList(),
         val error: String? = null,
+        val notice: String? = null,
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -84,6 +92,69 @@ class CallRecordsViewModel @Inject constructor(
             }
         }
     }
+
+    /** V2.3：保存通话备注；保存成功后只更新本地行，不周期轮询。 */
+    fun saveNote(callSessionId: Long, note: String) {
+        viewModelScope.launch {
+            when (val result = repo.updateNote(callSessionId, note)) {
+                is ApiResult.Success -> {
+                    _state.update { state ->
+                        state.copy(
+                            items = state.items.map { row ->
+                                if (row.id == callSessionId) {
+                                    row.copy(note = note.ifBlank { null }, noteUpdatedBy = store.userId)
+                                } else {
+                                    row
+                                }
+                            },
+                            notice = "备注已保存",
+                        )
+                    }
+                }
+
+                is ApiResult.BizError -> {
+                    store.clearIfUnauthorized(result.code)
+                    _state.update {
+                        it.copy(notice = ErrorCodes.describe(result.code, result.message))
+                    }
+                }
+
+                is ApiResult.NetworkError -> _state.update { it.copy(notice = "网络异常，备注未保存") }
+            }
+        }
+    }
+
+    /** V2.3：通话记录续拨。 */
+    fun redial(row: CallSessionDto) {
+        viewModelScope.launch {
+            when (
+                val result = coordinator.redial(
+                    callSessionId = row.id,
+                    customerId = row.customerId,
+                    customerName = "客户 ${row.customerId ?: "—"}",
+                )
+            ) {
+                is ApiResult.Success -> _state.update { it.copy(notice = "正在重新拨打") }
+                is ApiResult.BizError -> {
+                    store.clearIfUnauthorized(result.code)
+                    _state.update {
+                        it.copy(
+                            notice =
+                                if (result.code == ErrorCodes.NOT_FOUND) {
+                                    "历史通话无可用号码"
+                                } else {
+                                    ErrorCodes.describe(result.code, result.message)
+                                },
+                        )
+                    }
+                }
+
+                is ApiResult.NetworkError -> _state.update { it.copy(notice = "网络异常，续拨失败") }
+            }
+        }
+    }
+
+    fun clearNotice() = _state.update { it.copy(notice = null) }
 }
 
 /**
@@ -109,20 +180,42 @@ fun CallRecordsScreen(
             },
         )
 
+        state.notice?.takeIf { it.isNotBlank() }?.let { notice ->
+            Text(
+                text = notice,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+
         val error = state.error
         when {
             state.loading && state.items.isEmpty() -> LoadingBox()
             error != null && state.items.isEmpty() -> MessageBox(error, "重试", viewModel::load)
             state.items.isEmpty() -> MessageBox("暂无通话记录")
             else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(state.items, key = { it.id }) { row -> CallRow(row) }
+                items(state.items, key = { it.id }) { row ->
+                    CallRow(
+                        row = row,
+                        onSaveNote = { id, note -> viewModel.saveNote(id, note) },
+                        onRedial = { viewModel.redial(row) },
+                    )
+                }
             }
         }
     }
 }
 
+private val QUICK_NOTES: List<String> = listOf("已销号", "有购买意向", "无人接听", "需再联系")
+
 @Composable
-private fun CallRow(row: CallSessionDto) {
+private fun CallRow(
+    row: CallSessionDto,
+    onSaveNote: (Long, String) -> Unit,
+    onRedial: () -> Unit,
+) {
+    var noteText by remember(row.id, row.note) { mutableStateOf(row.note.orEmpty()) }
     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -154,7 +247,8 @@ private fun CallRow(row: CallSessionDto) {
             }
 
             Text(
-                text = "归属月 ${row.belongMonth} · 客户 ${row.customerId ?: "未关联"}",
+                text = "归属月 ${row.belongMonth} · 客户 ${row.customerId ?: "未关联"}" +
+                    " · 号码 ${row.dialedPhoneMask ?: "历史未留存"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
@@ -171,6 +265,30 @@ private fun CallRow(row: CallSessionDto) {
                     style = MaterialTheme.typography.bodySmall,
                     color = WarnAmber,
                 )
+            }
+
+            Text(
+                text = "常用备注",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                QUICK_NOTES.forEach { quick ->
+                    TextButton(onClick = { noteText = quick }) { Text(quick) }
+                }
+            }
+            OutlinedTextField(
+                value = noteText,
+                onValueChange = { noteText = it },
+                label = { Text("通话备注") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                Button(onClick = onRedial) { Text("继续拨打") }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(onClick = { onSaveNote(row.id, noteText) }) { Text("保存备注") }
             }
         }
     }

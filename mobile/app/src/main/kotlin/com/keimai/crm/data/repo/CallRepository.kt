@@ -4,6 +4,9 @@ import com.keimai.crm.core.config.AppConfig
 import com.keimai.crm.core.net.ApiResult
 import com.keimai.crm.core.net.ApiService
 import com.keimai.crm.core.net.CallReportRequest
+import com.keimai.crm.core.net.CallNoteResponse
+import com.keimai.crm.core.net.CallNoteUpdateRequest
+import com.keimai.crm.core.net.CallRedialRequest
 import com.keimai.crm.core.net.CallReportResponse
 import com.keimai.crm.core.net.CallSessionDto
 import com.keimai.crm.core.net.CallTokenRequest
@@ -21,19 +24,42 @@ class CallRepository @Inject constructor(
 ) {
 
     /** 拨打前签发令牌：服务端返回明文号码与权威 phoneHash、阈值快照。 */
-    suspend fun issueToken(customerId: Long): ApiResult<CallTokenResponse> = callApi {
+    suspend fun issueToken(
+        customerId: Long,
+        phone: String? = null,
+        phoneIndex: Int? = null,
+    ): ApiResult<CallTokenResponse> = callApi {
         api.callToken(
             CallTokenRequest(
                 customerId = customerId,
+                phone = phone,
+                phoneIndex = phoneIndex,
+                    appVersion = AppConfig.appVersion,
+                    deviceId = store.deviceId,
+                    clientRequestId = UUID.randomUUID().toString(),
+                ),
+            )
+        }
+
+    suspend fun report(request: CallReportRequest): ApiResult<CallReportResponse> =
+        callApi { api.callReport(request) }
+
+    /** V2.3：通话备注；空串表示清空。 */
+    suspend fun updateNote(callSessionId: Long, note: String): ApiResult<CallNoteResponse> = callApi {
+        api.updateCallNote(callSessionId, CallNoteUpdateRequest(note))
+    }
+
+    /** V2.3：历史通话续拨，服务端重新签发一次性号码。 */
+    suspend fun redial(callSessionId: Long): ApiResult<CallTokenResponse> = callApi {
+        api.redialCall(
+            callSessionId,
+            CallRedialRequest(
                 appVersion = AppConfig.appVersion,
                 deviceId = store.deviceId,
                 clientRequestId = UUID.randomUUID().toString(),
             ),
         )
     }
-
-    suspend fun report(request: CallReportRequest): ApiResult<CallReportResponse> =
-        callApi { api.callReport(request) }
 
     /** 通话记录列表：SALES 由服务端强制收窄为本人。 */
     suspend fun list(belongMonth: String? = null, limit: Int? = 100): ApiResult<List<CallSessionDto>> =

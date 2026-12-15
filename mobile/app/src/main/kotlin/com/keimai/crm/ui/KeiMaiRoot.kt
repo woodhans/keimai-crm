@@ -151,7 +151,7 @@ private fun MainTabs(app: AppViewModel, pending: Int) {
                         CustomerDetailScreen(
                             customerId = customerId,
                             onBack = { selectedCustomerId = null },
-                            onDial = { id, name -> app.dial(id, name) },
+                            onDial = { id, name, phone, index -> app.dial(id, name, phone, index) },
                         )
                     }
                 }

@@ -7,7 +7,7 @@ import { RequireRoles } from '../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../common/guards/roles.guard';
 import { CallTokenService } from './call-token.service';
 import { CallReportService } from './call-report.service';
-import { parseReport, parseTokenRequest } from './call.dto';
+import { parseNoteRequest, parseRedialRequest, parseReport, parseTokenRequest } from './call.dto';
 
 @Controller('calls')
 export class CallController {
@@ -61,5 +61,37 @@ export class CallController {
   ): Promise<unknown> {
     // 范围校验下沉到服务层：SALES 仅本人、SUPERVISOR 仅所辖、ADMIN 全量。
     return this.reports.detail(id, user);
+  }
+
+  /** V2.3：通话备注（手动输入 / 常用短语保存后都走这里）。 */
+  @Post(':id/note')
+  @RequireRoles(ROLE.SALES, ROLE.SUPERVISOR, ROLE.ADMIN)
+  public async updateNote(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<unknown> {
+    await this.reports.updateNote(id, parseNoteRequest(body).note, user);
+    return { updated: true };
+  }
+
+  /** V2.3：历史通话续拨，服务端解密留存号码后重新签发一次性令牌。 */
+  @Post(':id/redial')
+  @RequireRoles(ROLE.SALES, ROLE.SUPERVISOR, ROLE.ADMIN)
+  public async redial(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<unknown> {
+    const target = await this.reports.redialPhone(id, user);
+    const meta = parseRedialRequest(body);
+    return this.tokens.issue(
+      {
+        customerId: target.customerId,
+        phone: target.phone,
+        ...meta,
+      },
+      user,
+    );
   }
 }

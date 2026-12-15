@@ -66,6 +66,10 @@ export const callTokenRequestSchema = z.object({
    * 端侧不得据此伪造上报号码。APP 端不再传该字段（响应里下发权威值）。
    */
   phoneHash: hex64.optional(),
+  /** V2.3：销售从多号码中选定的被叫号码；服务端校验其确属该客户。 */
+  phone: z.string().max(32).optional(),
+  /** V2.3：按有效手机号列表下标（1-based）选号；销售只能看到脱敏号时用这个。 */
+  phoneIndex: z.number().int().positive().max(20).optional(),
   appVersion: z.string().min(1).max(16),
   deviceId: z.string().min(1).max(64),
   clientRequestId: z.string().min(1).max(64),
@@ -111,12 +115,28 @@ export const callReportSchema = z.object({
   isCountedPerformance: z.boolean().default(false),
   dedupKey: hex64,
   checksum: hex64,
+  /** V2.3：实际拨打号码，服务端加密留存以支持通话记录续拨。 */
+  dialedPhone: z.string().max(32).optional(),
   reportedAt: z.string().min(1),
   appVersion: z.string().max(16).default(''),
   clientRequestId: z.string().max(64).default(''),
 });
 
 export type CallReportRequest = z.infer<typeof callReportSchema>;
+
+/** V2.3：通话记录续拨（重新签发令牌，不返回历史明文）。 */
+export const callRedialRequestSchema = z.object({
+  appVersion: z.string().min(1).max(16),
+  deviceId: z.string().min(1).max(64),
+  clientRequestId: z.string().min(1).max(64),
+});
+export type CallRedialRequest = z.infer<typeof callRedialRequestSchema>;
+
+/** V2.3：通话备注；空串表示清空。 */
+export const callNoteRequestSchema = z.object({
+  note: z.string().max(500),
+});
+export type CallNoteRequest = z.infer<typeof callNoteRequestSchema>;
 
 export interface CallReportResponse {
   readonly callSessionId: number;

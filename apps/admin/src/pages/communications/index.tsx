@@ -9,7 +9,6 @@ import {
   Button,
   Card,
   DatePicker,
-  Empty,
   Form,
   Input,
   InputNumber,
@@ -33,6 +32,7 @@ import {
   VALUE_TYPE,
   type Intention,
 } from '@keimai/shared';
+import { listCalls, type CallSessionItem } from '../../api/calls';
 import { createFollowUp, listFollowUpsPaged, type FollowUpItem } from '../../api/followup';
 import { listDictionary, type TagAttachment, type TagDictionaryItem } from '../../api/tag';
 import { BizError } from '../../api/client';
@@ -49,6 +49,62 @@ interface FollowUpFormValues {
   nextFollowAt?: Date | null;
   isSupplemented: boolean;
 }
+
+const callColumns: ColumnsType<CallSessionItem> = [
+  { title: 'ID', dataIndex: 'id', key: 'id', width: 80 },
+  { title: '销售 ID', dataIndex: 'salesId', key: 'salesId', width: 90 },
+  { title: '客户 ID', dataIndex: 'customerId', key: 'customerId', width: 90 },
+  {
+    title: '拨打时间',
+    dataIndex: 'dialAt',
+    key: 'dialAt',
+    width: 180,
+    render: (value: string) => (value ? new Date(value).toLocaleString('zh-CN') : '—'),
+  },
+  {
+    title: '号码',
+    dataIndex: 'dialedPhoneMask',
+    key: 'dialedPhoneMask',
+    width: 130,
+    render: (value: string | null) => value ?? <Text type="secondary">历史未留存</Text>,
+  },
+  {
+    title: '时长',
+    dataIndex: 'durationSec',
+    key: 'durationSec',
+    width: 80,
+    render: (value: number) => `${value}s`,
+  },
+  {
+    title: '判定',
+    key: 'judge',
+    width: 140,
+    render: (_value: unknown, row: CallSessionItem) => (
+      <Space size={2}>
+        <Tag color={row.isValid === 1 ? 'green' : 'red'}>{row.isValid === 1 ? '有效' : '无效'}</Tag>
+        <Tag color={row.isCountedPerformance === 1 ? 'blue' : 'default'}>
+          {row.isCountedPerformance === 1 ? '计入绩效' : '不计绩效'}
+        </Tag>
+      </Space>
+    ),
+  },
+  {
+    title: '通话备注',
+    dataIndex: 'note',
+    key: 'note',
+    render: (value: string | null, row: CallSessionItem) =>
+      value ? (
+        <Space direction="vertical" size={0}>
+          <Text>{value}</Text>
+          <Text type="secondary">
+            更新人 {row.noteUpdatedBy ?? '—'} · {row.noteUpdatedAt ? new Date(row.noteUpdatedAt).toLocaleString('zh-CN') : '—'}
+          </Text>
+        </Space>
+      ) : (
+        <Text type="secondary">—</Text>
+      ),
+  },
+];
 
 const followUpColumns: ColumnsType<FollowUpItem> = [
   { title: 'ID', dataIndex: 'id', key: 'id', width: 80 },
@@ -84,9 +140,11 @@ export function CommunicationsPage(): ReactElement {
 
   const handleWsEvent = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: ['follow-ups'] });
+    void queryClient.invalidateQueries({ queryKey: ['calls'] });
   }, [queryClient]);
   useWsEvent(handleWsEvent);
 
+  const callsQuery = useQuery({ queryKey: ['calls'], queryFn: () => listCalls(200) });
   const followUpsQuery = useQuery({
     queryKey: ['follow-ups', page, pageSize],
     queryFn: () => listFollowUpsPaged({}, page, pageSize),
@@ -155,7 +213,14 @@ export function CommunicationsPage(): ReactElement {
             key: 'calls',
             label: '通话',
             children: (
-              <Empty description="通话明细 REST 由 B3 批次（MG1 上半）接入；本页不做任何周期拉取。" />
+              <Table<CallSessionItem>
+                rowKey="id"
+                columns={callColumns}
+                dataSource={[...(callsQuery.data ?? [])]}
+                loading={callsQuery.isLoading}
+                pagination={{ pageSize: 20, showSizeChanger: false }}
+                size="small"
+              />
             ),
           },
           {

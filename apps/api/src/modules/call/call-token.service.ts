@@ -23,6 +23,7 @@ import {
 import { BizException } from '../../common/filters/biz.exception';
 import type { AuthenticatedUser } from '../../common/guards/roles.guard';
 import { AesGcmService } from '../../common/crypto/aes-gcm.service';
+import { HmacBlindIndexService } from '../../common/crypto/hmac-blind-index.service';
 import { CustomerEntity } from '../customer/customer.entity';
 import { OperationLogEntity } from '../user/operation-log.entity';
 import { ThresholdService } from '../threshold/threshold.service';
@@ -49,7 +50,26 @@ export class CallTokenService {
     private readonly logs: Repository<OperationLogEntity>,
     private readonly thresholds: ThresholdService,
     private readonly aes: AesGcmService,
+    private readonly blind: HmacBlindIndexService,
   ) {}
+
+  /** V2.3：有效手机号（解密）与更多电话（明文）分组，均为该客户可拨打号码。 */
+  private resolvePhoneGroups(customer: CustomerEntity): {
+    readonly mobile: readonly string[];
+    readonly more: readonly string[];
+  } {
+    const split = (value: string | null): readonly string[] =>
+      value === null
+        ? []
+        : value
+            .split(';')
+            .map((phone) => phone.trim())
+            .filter((phone) => phone.length > 0);
+    return {
+      mobile: split(this.aes.decrypt(customer.phoneEnc.toString('utf8'))),
+      more: split(customer.morePhones ?? null),
+    };
+  }
 
   /** 签发一次性令牌；阈值快照来自当前生效配置，签发后不再随配置变化。 */
   public async issue(input: CallTokenQuery, user: AuthenticatedUser): Promise<CallTokenResponse> {
@@ -59,19 +79,36 @@ export class CallTokenService {
       throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
     }
 
-    // 号码权威：盲索引取 customer.phone_hash，明文取 phone_enc 解密；端侧自带值一律忽略。
-    const phoneHash = customer.phoneHash;
-    let phone: string;
+    // V2.3：销售可指定号码；号码必须来自该客户的手机号/更多电话集合，盲索引按所选号码重算。
+    let groups: { readonly mobile: readonly string[]; readonly more: readonly string[] };
     try {
-      phone = this.aes.decrypt(customer.phoneEnc.toString('utf8'));
+      groups = this.resolvePhoneGroups(customer);
     } catch {
       throw new BizException(ERROR_CODE.INTERNAL_ERROR);
     }
+    const first = groups.mobile[0] ?? groups.more[0];
+    if (first === undefined) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+    let phone = first;
+    if (input.phoneIndex !== undefined) {
+      const indexed = groups.mobile[input.phoneIndex - 1];
+      if (indexed === undefined) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+      phone = indexed;
+    } else if (input.phone?.trim() !== undefined && input.phone.trim() !== '') {
+      const requested = input.phone.trim();
+      const normalize = (value: string): string => value.replace(/[\s-]/g, '');
+      const matched = [...groups.mobile, ...groups.more].find(
+        (candidate) => candidate === requested || normalize(candidate) === normalize(requested),
+      );
+      if (matched === undefined) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+      phone = matched;
+    }
+    const phoneHash = this.blind.blindIndex(phone);
     await this.audit(user.id, 'CALL_TOKEN_ISSUE_PLAIN_PHONE', input.customerId, {
       customerId: input.customerId,
       deviceId: input.deviceId,
       appVersion: input.appVersion,
       clientRequestId: input.clientRequestId,
+      phoneMask: AesGcmService.mask(phone),
     });
 
     const effective = await this.thresholds.effectiveForToken(input.customerId);

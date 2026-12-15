@@ -82,6 +82,49 @@ internal fun labeledPhoneValues(prefix: String, values: List<String>): List<Pair
     }
 }
 
+/** V2.3：呼叫按钮数据源。手机号用 1-based 下标选号（销售只见脱敏串），更多电话用原值。 */
+internal data class DialOption(
+    val label: String,
+    val display: String,
+    val phone: String? = null,
+    val phoneIndex: Int? = null,
+)
+
+internal fun dialButtonLabel(phone: String): String {
+    val normalized = phone.replace(Regex("[\\s()-]"), "")
+    return if (normalized.length >= 7) {
+        "${normalized.take(3)}****${normalized.takeLast(4)}"
+    } else {
+        normalized
+    }
+}
+
+internal fun dialOptions(detail: CustomerDetailDto): List<DialOption> {
+    val mobile = detail.phonePlainList
+        .ifEmpty { detail.phones }
+        .ifEmpty { splitPhoneValues(detail.phoneMask) }
+    val mobileOptions = labeledPhoneValues("手机号", mobile)
+        .filter { it.second != "—" }
+        .mapIndexed { index, entry ->
+            DialOption(
+                label = entry.first,
+                display = dialButtonLabel(entry.second),
+                phoneIndex = index + 1,
+            )
+        }
+    val more = detail.morePhoneList.ifEmpty { splitPhoneValues(detail.morePhones) }
+    val moreOptions = labeledPhoneValues("更多电话", more)
+        .filter { it.second != "—" }
+        .map { entry ->
+            DialOption(
+                label = entry.first,
+                display = dialButtonLabel(entry.second),
+                phone = entry.second,
+            )
+        }
+    return mobileOptions + moreOptions
+}
+
 @HiltViewModel
 class CustomerDetailViewModel @Inject constructor(
     private val repo: CustomerRepository,
@@ -128,7 +171,7 @@ class CustomerDetailViewModel @Inject constructor(
 fun CustomerDetailScreen(
     customerId: Long,
     onBack: () -> Unit,
-    onDial: (Long, String) -> Unit,
+    onDial: (Long, String, String?, Int?) -> Unit,
     viewModel: CustomerDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -177,21 +220,57 @@ fun CustomerDetailScreen(
                                 )
                             }
 
-                            Button(
-                                onClick = { onDial(detail.id, detail.name) },
-                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Call,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("呼叫客户")
+                            val options = dialOptions(detail)
+                            if (options.isEmpty()) {
+                                Button(
+                                    onClick = {},
+                                    enabled = false,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                                ) {
+                                    Text("暂无可拨打号码")
+                                }
+                            } else if (options.size == 1) {
+                                val only = options[0]
+                                Button(
+                                    onClick = {
+                                        onDial(detail.id, detail.name, only.phone, only.phoneIndex)
+                                    },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Call,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("呼叫客户")
+                                }
+                            } else {
+                                options.forEach { option ->
+                                    Button(
+                                        onClick = {
+                                            onDial(
+                                                detail.id,
+                                                detail.name,
+                                                option.phone,
+                                                option.phoneIndex,
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Call,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("呼叫客户${option.display}")
+                                    }
+                                }
                             }
 
                             Text(
-                                text = "号码由系统一次性下发，通话结束后自动记录时长",
+                                text = "号码由系统一次性下发，通话结束后自动记录时长；可在通话记录中写备注",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 4.dp),

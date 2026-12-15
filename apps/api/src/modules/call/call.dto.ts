@@ -3,8 +3,12 @@
 import {
   APP_CONTRACT,
   ERROR_CODE,
+  callNoteRequestSchema,
+  callRedialRequestSchema,
   callReportSchema,
   callTokenRequestSchema,
+  type CallNoteRequest,
+  type CallRedialRequest,
   type CallReportRequest,
   type CallTokenRequest,
   type Confidence,
@@ -16,8 +20,12 @@ import { BizException } from '../../common/filters/biz.exception';
 
 export interface CallTokenQuery {
   readonly customerId: number;
-  /** 兼容旧端可传；服务端以 customer.phone_hash 为权威，签发时覆盖。 */
+  /** 兼容旧端可传；服务端以所选号码重新计算盲索引，签发时覆盖。 */
   readonly phoneHash?: string;
+  /** V2.3：销售指定的被叫号码；不传时沿用第一个号码。 */
+  readonly phone?: string;
+  /** V2.3：按有效手机号下标（1-based）选号，优先于 phone。 */
+  readonly phoneIndex?: number;
   readonly appVersion: string;
   readonly deviceId: string;
   readonly clientRequestId: string;
@@ -60,6 +68,19 @@ export function parseReport(body: unknown): ParsedReport {
   return { report: parsed.data, body };
 }
 
+export function parseRedialRequest(body: unknown): CallRedialRequest {
+  const parsed = callRedialRequestSchema.safeParse(body);
+  if (!parsed.success) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+  assertAppVersion(parsed.data.appVersion);
+  return parsed.data;
+}
+
+export function parseNoteRequest(body: unknown): CallNoteRequest {
+  const parsed = callNoteRequestSchema.safeParse(body);
+  if (!parsed.success) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+  return parsed.data;
+}
+
 /** 列表过滤参数，全部由控制器从 query string 显式转换。 */
 export interface CallListQuery {
   readonly salesId?: number;
@@ -91,5 +112,10 @@ export interface CallSessionListItem {
   readonly reviewStatus: ReviewStatus;
   readonly isCountedPerformance: number;
   readonly ownershipValid: number;
+  /** V2.3：实际拨打号码脱敏串；老记录为 null。 */
+  readonly dialedPhoneMask: string | null;
+  readonly note: string | null;
+  readonly noteUpdatedAt: Date | null;
+  readonly noteUpdatedBy: number | null;
   readonly reportedAt: Date;
 }

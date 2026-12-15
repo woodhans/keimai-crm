@@ -131,6 +131,10 @@ data class CustomerActionDto(
 @Serializable
 data class CallTokenRequest(
     val customerId: Long,
+    /** V2.3：销售选定的被叫号码；为空时服务端用第一个号码。 */
+    val phone: String? = null,
+    /** V2.3：按有效手机号列表下标（1-based）选号，优先于 phone。 */
+    val phoneIndex: Int? = null,
     val appVersion: String,
     val deviceId: String,
     val clientRequestId: String,
@@ -176,8 +180,23 @@ data class CallReportRequest(
     val isCountedPerformance: Boolean,
     val dedupKey: String,
     val checksum: String,
+    /** V2.3：实际拨打号码，服务端加密留存供通话记录续拨。 */
+    val dialedPhone: String? = null,
     val reportedAt: String,
     val appVersion: String,
+    val clientRequestId: String,
+)
+
+@Serializable
+data class CallNoteUpdateRequest(val note: String)
+
+@Serializable
+data class CallNoteResponse(val updated: Boolean = true)
+
+@Serializable
+data class CallRedialRequest(
+    val appVersion: String,
+    val deviceId: String,
     val clientRequestId: String,
 )
 
@@ -214,6 +233,11 @@ data class CallSessionDto(
     val reviewStatus: String = "",
     val isCountedPerformance: Int = 0,
     val ownershipValid: Int = 0,
+    /** V2.3：实际拨打号码脱敏串；老记录为 null。 */
+    val dialedPhoneMask: String? = null,
+    val note: String? = null,
+    val noteUpdatedAt: String? = null,
+    val noteUpdatedBy: Long? = null,
     val dedupKey: String = "",
     val reportedAt: String = "",
     val appVersion: String? = null,

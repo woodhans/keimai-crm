@@ -33,6 +33,7 @@ object CallReportFactory {
         appVersion: String,
         signingKey: ByteArray,
         offline: Boolean,
+        dialedPhone: String? = null,
     ): CallReportRequest {
         val canonical = CanonicalReport(
             callDateMs = collected.callDateMs,
@@ -75,6 +76,7 @@ object CallReportFactory {
                 durationSec = collected.durationSec,
             ),
             checksum = ReportSigner.computeChecksum(canonical, signingKey),
+            dialedPhone = dialedPhone,
             reportedAt = TimeUtil.nowIsoOffset(),
             appVersion = appVersion,
             clientRequestId = UUID.randomUUID().toString(),

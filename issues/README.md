@@ -8,11 +8,16 @@
 | 002 | 三个进程各自执行定时任务 | 中 | OPEN | `apps/api/src/app.module.ts`、`modules/scheduler/*` |
 | 003 | 通话上报的 checksum / phoneHash 未校验 | 高（安全） | OPEN | `apps/api/src/modules/call/call-report.service.ts` |
 | 004 | 回收后 24h 冷却记在操作人而非原归属业务员 | 低 | OPEN | `apps/api/src/modules/customer/customer.service.ts:302` |
-| 005 | 主管可查看非所辖业务员的通话 | 中 | OPEN | `apps/api/src/modules/call/call.controller.ts:61-86` |
-| 006 | 快照 issuedAt 逐字比对是脆弱契约（端侧时间类型会偶发 40914） | 中 | OPEN（待拍板） | `apps/api/src/modules/call/call-report.service.ts:26-33` |
-| 007 | 通话列表把 checksum / dedupKey / phoneHash 一并返回客户端 | 低 | OPEN | `apps/api/src/modules/call/call-report.service.ts::list()` |
+| 005 | 主管可查看非所辖业务员的通话 | 中 | **CLOSED**（2026-12-15 / CH-38） | `apps/api/src/modules/call/call-report.service.ts` |
+| 006 | 快照 issuedAt 逐字比对是脆弱契约（端侧时间类型会偶发 40914） | 中 | **CLOSED**（2026-12-15 / CH-38） | `apps/api/src/modules/call/call-report.service.ts::snapshotMatches()` |
+| 007 | 通话列表把 checksum / dedupKey / phoneHash 一并返回客户端 | 低 | **CLOSED**（2026-12-15 / CH-38） | `apps/api/src/modules/call/call-report.service.ts::list()` |
 | 008 | `verify_android_build.py` 的 mtime 取证基线已过期（本轮 `app/build.gradle.kts` 亦触发） | 低（流程） | OPEN（待 QA 裁决） | `tests/verify_android_build.py` |
-| 009 | 后台缺少业务员 / 业务主管管理页面（新增账号只能改库） | 中（功能缺口） | **已解决**（2026-12-10 / CH-26） | `apps/admin/src/pages/`（无页面）、`apps/api/src/modules/user/user.controller.ts`（无 POST） |
+| 009 | 后台缺少业务员 / 业务主管管理页面（新增账号只能改库） | 中（功能缺口） | **已解决**（2026-12-10 / CH-26） | `apps/admin/src/pages/users`、`apps/api/src/modules/user/user.controller.ts` |
+| 010 | APP 我的客户多号码呼叫按钮拆分与通话备注 | 中（功能缺口） | **CLOSED**（2026-12-15 / CH-39） | `mobile/.../CustomerDetailScreen.kt`、`apps/api/src/modules/call/*` |
+| 011 | APP 公共池筛选条件与 PC 后台对齐 | 低（一致性） | **CLOSED**（2026-12-15 / CH-39） | `mobile/.../CustomersScreen.kt`、`apps/admin/src/pages/pool/index.tsx` |
+| 012 | 通话记录支持继续拨打与备注留存 | 高（业务闭环） | **CLOSED**（2026-12-15 / CH-39） | `mobile/.../CallRecordsScreen.kt`、`apps/api/src/modules/call/call-report.service.ts` |
+| 013 | WebSocket 连接鉴权缺失 | 中（安全） | OPEN | `apps/api/src/modules/**/gateway*`、`apps/admin/src/hooks/useWsEvent.ts` |
+| 014 | 复跑 C1~C8 全量校验并回传结果 | 中（流程） | OPEN | `tests/verify_m1.py`、`tests/verify_m1_runtime.py` |
 
 已修复（同日，见 `tests/local_runtime_validation.md`）：
 

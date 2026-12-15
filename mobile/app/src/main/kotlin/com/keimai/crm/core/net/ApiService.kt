@@ -69,6 +69,18 @@ interface ApiService {
     @POST("calls/report")
     suspend fun callReport(@Body body: CallReportRequest): ApiEnvelope<CallReportResponse>
 
+    @POST("calls/{id}/note")
+    suspend fun updateCallNote(
+        @Path("id") id: Long,
+        @Body body: CallNoteUpdateRequest,
+    ): ApiEnvelope<CallNoteResponse>
+
+    @POST("calls/{id}/redial")
+    suspend fun redialCall(
+        @Path("id") id: Long,
+        @Body body: CallRedialRequest,
+    ): ApiEnvelope<CallTokenResponse>
+
     @GET("calls")
     suspend fun calls(
         @Query("customerId") customerId: Long? = null,
