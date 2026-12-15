@@ -1,7 +1,7 @@
 # ISSUE-007 通话列表把签名与去重材料一并返回客户端
 
 - **级别**：低（信息暴露）
-- **状态**：OPEN
+- **状态**：CLOSED（2026-12-15 `GET /calls` 已改最小字段 DTO 并线上验证）
 - **发现时间**：2026-12-09（Android 端对接契约时核对）
 - **位置**：`apps/api/src/modules/call/call-report.service.ts::list()`、`apps/api/src/modules/call/call.controller.ts`
 

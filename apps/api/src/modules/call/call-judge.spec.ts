@@ -13,7 +13,7 @@ import {
   type CallReportRequest,
 } from '@keimai/shared';
 import { belongMonthOf, isExcludedFromRate, judgeCall } from './call-judge.domain';
-import { CallReportService, snapshotMatches } from './call-report.service';
+import { CallReportService, snapshotMatches, toCallSessionListItem } from './call-report.service';
 import { assertAppVersion, compareVersion } from './call.dto';
 import { BizException } from '../../common/filters/biz.exception';
 import { CallSessionEntity, CallTokenLedgerEntity } from './call.entity';
@@ -117,6 +117,34 @@ describe('快照权威复核 40914', () => {
       snapshotMatches({ ...report, thresholdIssuedAt: '2026-01-01T00:00:01.000Z' }, token),
     ).toBe(false);
   });
+
+  it('毫秒尾随零被裁剪仍一致（.800Z ↔ .8Z）', () => {
+    const token800 = {
+      ...token,
+      issuedAt: new Date('2026-01-01T00:00:00.800Z'),
+    } as CallTokenLedgerEntity;
+    expect(
+      snapshotMatches(
+        { ...report, thresholdIssuedAt: '2026-01-01T00:00:00.8Z' },
+        token800,
+      ),
+    ).toBe(true);
+  });
+
+  it('时区写法变化仍一致（Z ↔ +00:00）', () => {
+    expect(
+      snapshotMatches(
+        { ...report, thresholdIssuedAt: '2026-01-01T08:00:00+08:00' },
+        token,
+      ),
+    ).toBe(true);
+  });
+
+  it('非法时间串 → 不一致', () => {
+    expect(
+      snapshotMatches({ ...report, thresholdIssuedAt: 'not-a-date' }, token),
+    ).toBe(false);
+  });
 });
 
 describe('dedup 幂等（服务层）', () => {
@@ -128,10 +156,17 @@ describe('dedup 幂等（服务层）', () => {
     };
     const tokens = { findOne: vi.fn(), save: vi.fn() };
     const customers = { count: vi.fn() };
+    const users = { find: vi.fn().mockResolvedValue([]) };
     return {
-      service: new CallReportService(tokens as never, sessions as never, customers as never),
+      service: new CallReportService(
+        tokens as never,
+        sessions as never,
+        customers as never,
+        users as never,
+      ),
       sessions,
       tokens,
+      users,
     };
   }
 
@@ -177,5 +212,122 @@ describe('版本门禁与归属月', () => {
     expect(ERROR_CODE.THRESHOLD_SNAPSHOT_MISMATCH).toBe(40914);
     expect(ERROR_CODE.CALL_TOKEN_INVALID).toBe(40913);
     expect(ERROR_CODE.APP_VERSION_TOO_LOW).toBe(42207);
+  });
+});
+
+describe('ISSUE-005/007 通话数据范围与列表字段裁剪', () => {
+  const actor = (id: number, role: string) =>
+    ({ id, role, account: 'u', supervisorId: null, tokenId: 't' }) as never;
+
+  const sessionRow = {
+    id: 1,
+    customerId: 2,
+    salesId: 10,
+    direction: 'OUT',
+    dialAt: new Date('2026-01-01T00:00:00.000Z'),
+    callDateMs: Date.parse('2026-01-01T00:00:00.000Z'),
+    durationSec: 30,
+    isValid: 1,
+    thresholdSnapshotSec: 30,
+    thresholdLevel: THRESHOLD_LEVEL.L2,
+    belongMonth: '2026-01',
+    reasonCode: null,
+    queueType: QUEUE_TYPE.NORMAL,
+    dataSource: 'ANDROID',
+    confidence: CONFIDENCE.HIGH,
+    reviewStatus: REVIEW_STATUS.NONE,
+    isCountedPerformance: 1,
+    ownershipValid: 1,
+    reportedAt: new Date('2026-01-01T00:01:00.000Z'),
+    checksum: 'checksum-secret',
+    dedupKey: 'dedup-secret',
+    phoneHash: 'phone-hash-secret',
+    deviceId: 'device-secret',
+  } as CallSessionEntity;
+
+  function makeListHarness(supervisedIds: readonly number[], rows: readonly CallSessionEntity[]) {
+    const qb = {
+      andWhere: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
+      take: vi.fn().mockReturnThis(),
+      getMany: vi.fn().mockResolvedValue([...rows]),
+    };
+    const sessions = {
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+      findOne: vi.fn().mockResolvedValue(rows[0] ?? null),
+    };
+    const users = {
+      find: vi.fn().mockResolvedValue(supervisedIds.map((id) => ({ id }))),
+    };
+    const tokens = { findOne: vi.fn(), save: vi.fn() };
+    const customers = { count: vi.fn() };
+    return {
+      qb,
+      sessions,
+      users,
+      service: new CallReportService(
+        tokens as never,
+        sessions as never,
+        customers as never,
+        users as never,
+      ),
+    };
+  }
+
+  it('主管未指定 salesId 时只看所辖销售，且列表不外发签名材料', async () => {
+    const { service, qb, users, sessions } = makeListHarness([10, 11], [sessionRow]);
+    const rows = await service.list({}, actor(99, 'SUPERVISOR'));
+
+    expect(users.find).toHaveBeenCalledWith({
+      where: { supervisorId: 99 },
+      select: { id: true },
+    });
+    expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id IN (:...salesIds)', {
+      salesIds: [10, 11],
+    });
+    expect(sessions.createQueryBuilder).toHaveBeenCalledWith('s');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 1, salesId: 10, durationSec: 30 });
+    expect(rows[0]).not.toHaveProperty('checksum');
+    expect(rows[0]).not.toHaveProperty('dedupKey');
+    expect(rows[0]).not.toHaveProperty('phoneHash');
+    expect(rows[0]).not.toHaveProperty('deviceId');
+  });
+
+  it('主管指定非所辖 salesId → 40302', async () => {
+    const { service, sessions } = makeListHarness([10, 11], [sessionRow]);
+    await expect(service.list({ salesId: 999 }, actor(99, 'SUPERVISOR'))).rejects.toThrow(
+      BizException,
+    );
+    expect(sessions.createQueryBuilder).not.toHaveBeenCalled();
+  });
+
+  it('主管详情非所辖销售 → 40302', async () => {
+    const { service } = makeListHarness([10, 11], [{ ...sessionRow, salesId: 999 }]);
+    await expect(service.detail(1, actor(99, 'SUPERVISOR'))).rejects.toThrow(BizException);
+  });
+
+  it('业务员即使传其他 salesId 也强制只查本人', async () => {
+    const { service, qb, users } = makeListHarness([], [sessionRow]);
+    await service.list({ salesId: 999 }, actor(7, 'SALES'));
+    expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id = :salesId', { salesId: 7 });
+    expect(users.find).not.toHaveBeenCalled();
+  });
+
+  it('管理员可查指定销售，列表字段仍裁剪', async () => {
+    const { service, qb, users } = makeListHarness([], [sessionRow]);
+    const rows = await service.list({ salesId: 10 }, actor(1, 'ADMIN'));
+    expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id = :salesId', { salesId: 10 });
+    expect(users.find).not.toHaveBeenCalled();
+    expect(Object.keys(rows[0] ?? {})).not.toContain('checksum');
+  });
+
+  it('toCallSessionListItem 明确剔除敏感字段', () => {
+    const item = toCallSessionListItem(sessionRow);
+    expect(item).not.toHaveProperty('checksum');
+    expect(item).not.toHaveProperty('dedupKey');
+    expect(item).not.toHaveProperty('phoneHash');
+    expect(item).not.toHaveProperty('deviceId');
+    expect(item).not.toHaveProperty('callToken');
   });
 });

@@ -7,6 +7,10 @@ import {
   callTokenRequestSchema,
   type CallReportRequest,
   type CallTokenRequest,
+  type Confidence,
+  type QueueType,
+  type ReviewStatus,
+  type ThresholdLevel,
 } from '@keimai/shared';
 import { BizException } from '../../common/filters/biz.exception';
 
@@ -59,8 +63,33 @@ export function parseReport(body: unknown): ParsedReport {
 /** 列表过滤参数，全部由控制器从 query string 显式转换。 */
 export interface CallListQuery {
   readonly salesId?: number;
+  /** 服务端按角色注入的所辖销售集合；与 salesId 二选一，禁止由前端传入。 */
+  readonly salesIds?: readonly number[];
   readonly customerId?: number;
   readonly belongMonth?: string;
   readonly isValid?: number;
   readonly limit?: number;
+}
+
+/** GET /calls 最小展示字段：剔除 checksum / dedupKey / phoneHash / deviceId（ISSUE-007）。 */
+export interface CallSessionListItem {
+  readonly id: number;
+  readonly customerId: number | null;
+  readonly salesId: number;
+  readonly direction: string;
+  readonly dialAt: Date;
+  readonly callDateMs: number;
+  readonly durationSec: number;
+  readonly isValid: number;
+  readonly thresholdSnapshotSec: number;
+  readonly thresholdLevel: ThresholdLevel;
+  readonly belongMonth: string;
+  readonly reasonCode: string | null;
+  readonly queueType: QueueType;
+  readonly dataSource: string;
+  readonly confidence: Confidence;
+  readonly reviewStatus: ReviewStatus;
+  readonly isCountedPerformance: number;
+  readonly ownershipValid: number;
+  readonly reportedAt: Date;
 }

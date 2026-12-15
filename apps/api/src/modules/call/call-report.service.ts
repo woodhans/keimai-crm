@@ -19,17 +19,49 @@ import {
 import { BizException } from '../../common/filters/biz.exception';
 import type { AuthenticatedUser } from '../../common/guards/roles.guard';
 import { CustomerEntity } from '../customer/customer.entity';
+import { SysUserEntity } from '../user/user.entity';
 import { belongMonthOf, judgeCall } from './call-judge.domain';
 import { CallSessionEntity, CallTokenLedgerEntity } from './call.entity';
-import type { CallListQuery } from './call.dto';
+import type { CallListQuery, CallSessionListItem } from './call.dto';
 
-/** 快照比对：issuedAt 用 ISO 串逐字比对，任何差异都视为篡改。 */
+/**
+ * 快照比对：阈值与级别逐字比对；issuedAt 按时间戳比对。
+ * 允许端侧把 ISO 串解析为 Date/Instant 后再序列化（.800Z ↔ .8Z、Z ↔ +00:00），
+ * 但时刻必须完全一致，格式变化不再误判为 40914（ISSUE-006）。
+ */
 export function snapshotMatches(report: CallReportRequest, token: CallTokenLedgerEntity): boolean {
+  const issuedAtMs = Date.parse(report.thresholdIssuedAt);
   return (
     report.thresholdSnapshotSec === token.thresholdSnapshotSec &&
     report.thresholdLevel === token.thresholdLevel &&
-    report.thresholdIssuedAt === token.issuedAt.toISOString()
+    Number.isFinite(issuedAtMs) &&
+    issuedAtMs === token.issuedAt.getTime()
   );
+}
+
+/** 响应裁剪：列表只外发展示字段，签名/去重/盲索引/设备信息不出库（ISSUE-007）。 */
+export function toCallSessionListItem(row: CallSessionEntity): CallSessionListItem {
+  return {
+    id: row.id,
+    customerId: row.customerId,
+    salesId: row.salesId,
+    direction: row.direction,
+    dialAt: row.dialAt,
+    callDateMs: row.callDateMs,
+    durationSec: row.durationSec,
+    isValid: row.isValid,
+    thresholdSnapshotSec: row.thresholdSnapshotSec,
+    thresholdLevel: row.thresholdLevel,
+    belongMonth: row.belongMonth,
+    reasonCode: row.reasonCode,
+    queueType: row.queueType,
+    dataSource: row.dataSource,
+    confidence: row.confidence,
+    reviewStatus: row.reviewStatus,
+    isCountedPerformance: row.isCountedPerformance,
+    ownershipValid: row.ownershipValid,
+    reportedAt: row.reportedAt,
+  };
 }
 
 @Injectable()
@@ -41,6 +73,8 @@ export class CallReportService {
     private readonly sessions: Repository<CallSessionEntity>,
     @InjectRepository(CustomerEntity)
     private readonly customers: Repository<CustomerEntity>,
+    @InjectRepository(SysUserEntity)
+    private readonly users: Repository<SysUserEntity>,
   ) {}
 
   /** 首次入账；重复上报只返回既有记录。 */
@@ -173,29 +207,84 @@ export class CallReportService {
     };
   }
 
-  /** 列表：数据范围由调用方按角色注入 salesId。 */
-  public async list(query: CallListQuery): Promise<readonly CallSessionEntity[]> {
+  /**
+   * 列表：服务端按角色收窄范围，禁止以 query 放大；
+   * 返回最小展示 DTO，不外发签名/去重/盲索引/设备信息。
+   */
+  public async list(
+    query: CallListQuery,
+    user: AuthenticatedUser,
+  ): Promise<readonly CallSessionListItem[]> {
+    const scoped = await this.scopedQuery(query, user);
+    // 主管名下没有业务员：直接返回空列表，避免 IN () 触发 SQL 异常。
+    if (scoped === null) return [];
+
     const qb = this.sessions.createQueryBuilder('s');
-    if (query.salesId !== undefined)
-      qb.andWhere('s.sales_id = :salesId', { salesId: query.salesId });
-    if (query.customerId !== undefined) {
-      qb.andWhere('s.customer_id = :customerId', { customerId: query.customerId });
+    if (scoped.salesIds !== undefined && scoped.salesIds.length > 0) {
+      qb.andWhere('s.sales_id IN (:...salesIds)', { salesIds: scoped.salesIds });
+    } else if (scoped.salesId !== undefined) {
+      qb.andWhere('s.sales_id = :salesId', { salesId: scoped.salesId });
     }
-    if (query.belongMonth !== undefined) {
-      qb.andWhere('s.belong_month = :belongMonth', { belongMonth: query.belongMonth });
+    if (scoped.customerId !== undefined) {
+      qb.andWhere('s.customer_id = :customerId', { customerId: scoped.customerId });
     }
-    if (query.isValid !== undefined)
-      qb.andWhere('s.is_valid = :isValid', { isValid: query.isValid });
-    return qb
+    if (scoped.belongMonth !== undefined) {
+      qb.andWhere('s.belong_month = :belongMonth', { belongMonth: scoped.belongMonth });
+    }
+    if (scoped.isValid !== undefined)
+      qb.andWhere('s.is_valid = :isValid', { isValid: scoped.isValid });
+    const rows = await qb
       .orderBy('s.dial_at', 'DESC')
-      .take(Math.min(query.limit ?? 200, 200))
+      .take(Math.min(scoped.limit ?? 200, 200))
       .getMany();
+    return rows.map(toCallSessionListItem);
   }
 
-  /** 单条详情：归属范围由控制器/调用方校验。 */
-  public async detail(id: number): Promise<CallSessionEntity> {
+  /** 详情：SALES 仅本人；SUPERVISOR 仅所辖；ADMIN 全量。 */
+  public async detail(id: number, user: AuthenticatedUser): Promise<CallSessionEntity> {
     const row = await this.sessions.findOne({ where: { id } });
     if (row === null) throw new BizException(ERROR_CODE.NOT_FOUND);
+    if (user.role === ROLE.SALES && row.salesId !== user.id) {
+      throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
+    }
+    if (user.role === ROLE.SUPERVISOR) {
+      const ids = await this.supervisedSalesIds(user.id);
+      if (!ids.includes(row.salesId)) {
+        throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
+      }
+    }
     return row;
+  }
+
+  /** 与 DataScopeInterceptor 的 SUPERVISED 口径一致：sys_user.supervisor_id = 当前主管。 */
+  private async supervisedSalesIds(supervisorId: number): Promise<readonly number[]> {
+    const rows = await this.users.find({
+      where: { supervisorId },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
+  /** 前端传的 salesId 只能收窄，不能放大；null 表示确定无数据。 */
+  private async scopedQuery(
+    query: CallListQuery,
+    user: AuthenticatedUser,
+  ): Promise<CallListQuery | null> {
+    if (user.role === ROLE.ADMIN) return query;
+    if (user.role === ROLE.SALES) return { ...query, salesId: user.id };
+
+    if (user.role === ROLE.SUPERVISOR) {
+      const ids = await this.supervisedSalesIds(user.id);
+      if (query.salesId !== undefined) {
+        if (!ids.includes(query.salesId)) {
+          throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
+        }
+        return { ...query, salesIds: [query.salesId] };
+      }
+      if (ids.length === 0) return null;
+      return { ...query, salesIds: ids };
+    }
+
+    throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
   }
 }
