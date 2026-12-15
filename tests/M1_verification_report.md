@@ -1,7 +1,7 @@
 # M1 第一批（T-01 基建 + T-02 DDL）独立验证报告 · v2.1（第 3 轮：C10.7 验证器缺陷修正回归）
 
 - 验证人：QA 工程师 严过关（**独立验证**：不采信工程师 `IS_PASS: YES`，亦不采信工作区既有 QA 报告的结论）
-- 生成时间：2026-12-10 17:46:56
+- 生成时间：2026-12-15 10:49:37
 - 验证类型：**静态契约验证**（Python 3.13 标准库 + Node 22 `--experimental-strip-types` 实跑 TS 纯函数 + `bash -n` + `subprocess` 实跑固定向量校验脚本）
 - 被测工作区：`F:\works\CRM\`
 - 运行命令：`python tests/verify_m1.py`；`python -m unittest tests.test_m1_contracts -v`
@@ -748,7 +748,7 @@ C12.15 全仓零中文学习行为埋点（含注释行；排除 V1.0 基线还�
 C13.4 AndroidManifest.xml 6 项权限且 usesCleartextTraffic=false | mobile/app/src/main/AndroidManifest.xml | exp=6 项权限 + usesCleartextTraffic=false act=permissions=9, cleartext=True
 
 ----------------------------------------------------------------------
-Ran 28 tests in 2.315s
+Ran 28 tests in 2.371s
 
 FAILED (failures=4, errors=9, skipped=1)
 ```
@@ -1060,7 +1060,7 @@ C12.15 全仓零中文学习行为埋点（含注释行；排除 V1.0 基线还�
 C13.4 AndroidManifest.xml 6 项权限且 usesCleartextTraffic=false | mobile/app/src/main/AndroidManifest.xml | exp=6 项权限 + usesCleartextTraffic=false act=permissions=9, cleartext=True
 
 ----------------------------------------------------------------------
-Ran 28 tests in 2.286s
+Ran 28 tests in 2.349s
 
 FAILED (failures=4, errors=9, skipped=1)
 ```

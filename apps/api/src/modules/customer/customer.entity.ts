@@ -26,11 +26,13 @@ export class CustomerEntity {
   @Column({ type: 'varbinary', length: 256, name: 'phone_enc' })
   phoneEnc!: Buffer;
 
-  /** HMAC-SHA256 盲索引，唯一键 uk_phone_hash，导入查重依据。 */
-  @Column({ type: 'char', length: 64, name: 'phone_hash', unique: true })
+  /** HMAC-SHA256 盲索引（首个手机号），普通索引 idx_phone_hash；去重已改按 name+company。 */
+  @Column({ type: 'char', length: 64, name: 'phone_hash' })
+  @Index('idx_phone_hash')
   phoneHash!: string;
 
-  @Column({ type: 'varchar', length: 16, name: 'phone_mask' })
+  /** V2.2：多号脱敏后以「;」拼接，故由 VARCHAR(16) 放宽到 VARCHAR(255)。 */
+  @Column({ type: 'varchar', length: 255, name: 'phone_mask' })
   phoneMask!: string;
 
   @Column({ type: 'varchar', length: 64, nullable: true, name: 'wechat_id' })
@@ -138,6 +140,10 @@ export class CustomerEntity {
   /** 字符串存，保留前导 0（如 010000）。 */
   @Column({ type: 'varchar', length: 16, nullable: true, name: 'registered_zip' })
   registeredZip!: string | null;
+
+  /** 所属行业（企查查模板第 5 列，V2.2 取代「注册地址邮编」）。 */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  industry!: string | null;
 
   /** 模板可能给「-」或多个号码，规范化时「-」转 NULL，其余原样保留。 */
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'more_phones' })

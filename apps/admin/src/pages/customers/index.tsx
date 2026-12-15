@@ -13,7 +13,6 @@ import {
   Select,
   Space,
   Table,
-  Tag,
   Typography,
   Upload,
   message,
@@ -60,6 +59,8 @@ export function CustomersPage(): ReactElement {
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [nameFilter, setNameFilter] = useState<string>('');
+  const [industryFilter, setIndustryFilter] = useState<string>('');
+  const [addressFilter, setAddressFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
   const [detailOpen, setDetailOpen] = useState<boolean>(false);
@@ -76,12 +77,23 @@ export function CustomersPage(): ReactElement {
   useWsEvent(handleWsEvent);
 
   const query = useQuery({
-    queryKey: ['customers', page, pageSize, refreshTick, nameFilter, statusFilter],
+    queryKey: [
+      'customers',
+      page,
+      pageSize,
+      refreshTick,
+      nameFilter,
+      industryFilter,
+      addressFilter,
+      statusFilter,
+    ],
     queryFn: () =>
       listCustomersPaged({
         page,
         pageSize,
         ...(nameFilter.trim() !== '' ? { keyword: nameFilter.trim() } : {}),
+        ...(industryFilter.trim() !== '' ? { industry: industryFilter.trim() } : {}),
+        ...(addressFilter.trim() !== '' ? { registeredAddress: addressFilter.trim() } : {}),
         ...(statusFilter !== undefined ? { status: statusFilter } : {}),
       }),
   });
@@ -133,7 +145,7 @@ export function CustomersPage(): ReactElement {
         .map((item) => `第 ${item.rowIndex + 1} 行：${item.reason}`)
         .join('；');
       message.success(
-        `导入完成：共 ${result.total} 行 / 新建 ${result.created} / 重复跳过 ${result.duplicated} / 失败 ${result.failed.length}` +
+        `导入完成：共 ${result.total} 行 / 新建 ${result.created} / 更新 ${result.updated} / 失败 ${result.failed.length}` +
           (failedReasons.length > 0 ? `（${failedReasons}）` : ''),
       );
       if (parsed.unknownHeaders.length > 0) {
@@ -207,21 +219,27 @@ export function CustomersPage(): ReactElement {
     { title: 'ID', dataIndex: 'id', key: 'id', width: 80 },
     { title: '客户姓名', dataIndex: 'name', key: 'name' },
     {
-      title: '手机号',
+      title: '手机号（脱敏）',
       dataIndex: 'phoneMask',
       key: 'phoneMask',
-      render: (value: string) => <Text>{value}</Text>,
-    },
-    {
-      title: '业务员',
-      dataIndex: 'ownerName',
-      key: 'ownerName',
-      render: (value: string | null, row: CustomerListItem) =>
-        row.ownerId === null ? (
-          <Tag color="orange">公共池</Tag>
+      render: (_value: string, row: CustomerListItem) =>
+        row.phones.length > 0 ? (
+          <Space direction="vertical" size={0}>
+            {row.phones.map((phone, index) => (
+              <Text key={`${phone}-${index}`}>手机号{index + 1}：{phone}</Text>
+            ))}
+          </Space>
         ) : (
-          <Text>{value ?? '—'}</Text>
+          <Text>{row.phoneMask}</Text>
         ),
+    },
+    { title: '所属行业', dataIndex: 'industry', key: 'industry', width: 140 },
+    {
+      title: '公司地址',
+      dataIndex: 'registeredAddress',
+      key: 'registeredAddress',
+      width: 280,
+      render: (value: string | null) => <Text>{value ?? '—'}</Text>,
     },
     {
       title: '状态',
@@ -317,8 +335,8 @@ export function CustomersPage(): ReactElement {
       >
         <Paragraph type="secondary">
           导入模板为企查查高级搜索导出格式（企业名称 / 法定代表人 / 成立日期 / 注册地址 /
-          注册地址邮编 / 有效手机号 / 更多电话）。列表手机号按脱敏展示，明文手机号仅 ADMIN
-          在详情中可见。刷新由 WS 事件驱动。
+          所属行业 / 有效手机号 / 更多电话）。再次导入按「法定代表人 + 企业名称」更新已有客户。
+          多手机号按「;」展示为手机号1/2/3，明文与修改仅 ADMIN 可用。刷新由 WS 事件驱动。
         </Paragraph>
         <Space style={{ marginBottom: 12 }} wrap>
           <Input
@@ -328,6 +346,26 @@ export function CustomersPage(): ReactElement {
             value={nameFilter}
             onChange={(event): void => {
               setNameFilter(event.target.value);
+              setPage(1);
+            }}
+          />
+          <Input
+            allowClear
+            placeholder="所属行业模糊搜索"
+            style={{ width: 180 }}
+            value={industryFilter}
+            onChange={(event): void => {
+              setIndustryFilter(event.target.value);
+              setPage(1);
+            }}
+          />
+          <Input
+            allowClear
+            placeholder="公司地址模糊搜索"
+            style={{ width: 220 }}
+            value={addressFilter}
+            onChange={(event): void => {
+              setAddressFilter(event.target.value);
               setPage(1);
             }}
           />
@@ -345,10 +383,15 @@ export function CustomersPage(): ReactElement {
               setPage(1);
             }}
           />
-          {(nameFilter !== '' || statusFilter !== undefined) && (
+          {(nameFilter !== '' ||
+            industryFilter !== '' ||
+            addressFilter !== '' ||
+            statusFilter !== undefined) && (
             <Button
               onClick={(): void => {
                 setNameFilter('');
+                setIndustryFilter('');
+                setAddressFilter('');
                 setStatusFilter(undefined);
                 setPage(1);
               }}
@@ -377,6 +420,10 @@ export function CustomersPage(): ReactElement {
         detail={detail}
         open={detailOpen}
         onClose={(): void => setDetailOpen(false)}
+        onChanged={(): void => {
+          refresh();
+          if (detail !== null) void openDetail(detail.id);
+        }}
       />
 
       <Modal

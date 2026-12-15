@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useMemo, useState, type ReactElement } from 'react';
-import { Button, Card, Drawer, List, Space, Table, Tag, Typography, message } from 'antd';
+import { Button, Card, Drawer, Input, List, Space, Table, Tag, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { DEFAULT_PAGE_SIZE, tablePagination } from '../../utils/pagination';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -43,6 +43,9 @@ export function PoolPage(): ReactElement {
   const [trajectoryOpen, setTrajectoryOpen] = useState<boolean>(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const [nameFilter, setNameFilter] = useState<string>('');
+  const [addressFilter, setAddressFilter] = useState<string>('');
+  const [industryFilter, setIndustryFilter] = useState<string>('');
 
   const handleWsEvent = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: ['pool'] });
@@ -50,8 +53,13 @@ export function PoolPage(): ReactElement {
   useWsEvent(handleWsEvent);
 
   const query = useQuery({
-    queryKey: ['pool', page, pageSize],
-    queryFn: () => listPoolItemsPaged(page, pageSize),
+    queryKey: ['pool', page, pageSize, nameFilter, addressFilter, industryFilter],
+    queryFn: () =>
+      listPoolItemsPaged(page, pageSize, {
+        ...(nameFilter.trim() !== '' ? { keyword: nameFilter.trim() } : {}),
+        ...(addressFilter.trim() !== '' ? { registeredAddress: addressFilter.trim() } : {}),
+        ...(industryFilter.trim() !== '' ? { industry: industryFilter.trim() } : {}),
+      }),
   });
   const rows: readonly PoolItem[] = useMemo(
     () => [...(query.data?.items ?? [])].sort(comparePool),
@@ -97,14 +105,29 @@ export function PoolPage(): ReactElement {
   const columns: ColumnsType<PoolItem> = [
     { title: 'ID', dataIndex: 'id', key: 'id', width: 80 },
     { title: '姓名', dataIndex: 'name', key: 'name' },
-    { title: '手机号（脱敏）', dataIndex: 'phoneMask', key: 'phoneMask' },
     {
-      title: '池状态',
-      dataIndex: 'poolStatus',
-      key: 'poolStatus',
-      render: (value: string) => <Tag color="orange">{value}</Tag>,
+      title: '手机号（脱敏）',
+      dataIndex: 'phoneMask',
+      key: 'phoneMask',
+      render: (_value: string, row: PoolItem) =>
+        row.phones.length > 0 ? (
+          <Space direction="vertical" size={0}>
+            {row.phones.map((phone, index) => (
+              <Text key={`${phone}-${index}`}>手机号{index + 1}：{phone}</Text>
+            ))}
+          </Space>
+        ) : (
+          <Text>{row.phoneMask}</Text>
+        ),
     },
-    { title: '回流序号', dataIndex: 'poolReturnSeq', key: 'poolReturnSeq', width: 100 },
+    {
+      title: '公司地址',
+      dataIndex: 'registeredAddress',
+      key: 'registeredAddress',
+      width: 280,
+      render: (value: string | null) => <Text>{value ?? '—'}</Text>,
+    },
+    { title: '所属行业', dataIndex: 'industry', key: 'industry', width: 140 },
     {
       title: '最近系统标签',
       dataIndex: 'latestSystemTagContent',
@@ -158,8 +181,52 @@ export function PoolPage(): ReactElement {
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Card title="公共池">
         <Paragraph type="secondary">
-          最近系统标签置顶、同组内回流序号倒序；列表只读脱敏号，刷新由 WS 事件驱动。
+          可按姓名、公司地址、所属行业筛选；列表只读脱敏号，刷新由 WS 事件驱动。
         </Paragraph>
+        <Space style={{ marginBottom: 12 }} wrap>
+          <Input
+            allowClear
+            placeholder="姓名模糊搜索"
+            style={{ width: 200 }}
+            value={nameFilter}
+            onChange={(event): void => {
+              setNameFilter(event.target.value);
+              setPage(1);
+            }}
+          />
+          <Input
+            allowClear
+            placeholder="公司地址模糊搜索"
+            style={{ width: 220 }}
+            value={addressFilter}
+            onChange={(event): void => {
+              setAddressFilter(event.target.value);
+              setPage(1);
+            }}
+          />
+          <Input
+            allowClear
+            placeholder="所属行业模糊搜索"
+            style={{ width: 180 }}
+            value={industryFilter}
+            onChange={(event): void => {
+              setIndustryFilter(event.target.value);
+              setPage(1);
+            }}
+          />
+          {(nameFilter !== '' || addressFilter !== '' || industryFilter !== '') && (
+            <Button
+              onClick={(): void => {
+                setNameFilter('');
+                setAddressFilter('');
+                setIndustryFilter('');
+                setPage(1);
+              }}
+            >
+              清空筛选
+            </Button>
+          )}
+        </Space>
         <Table<PoolItem>
           rowKey="id"
           columns={columns}
@@ -179,6 +246,10 @@ export function PoolPage(): ReactElement {
         detail={detail}
         open={detailOpen}
         onClose={(): void => setDetailOpen(false)}
+        onChanged={(): void => {
+          void queryClient.invalidateQueries({ queryKey: ['pool'] });
+          if (detail !== null) void openDetail(detail.id);
+        }}
       />
       <Drawer
         title="客户轨迹"

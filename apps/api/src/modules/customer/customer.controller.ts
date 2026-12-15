@@ -12,7 +12,7 @@ import { RequireRoles } from '../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../common/guards/roles.guard';
 import type { ScopedRequest } from '../../common/interceptors/data-scope.interceptor';
 import { CustomerService } from './customer.service';
-import type { CustomerListQuery } from './customer.dto';
+import { UpdatePhonesDto, type CustomerListQuery } from './customer.dto';
 
 @Controller('customers')
 export class CustomerController {
@@ -39,6 +39,17 @@ export class CustomerController {
   @Get(':id/trajectory')
   public trajectory(@Param('id', ParseIntPipe) id: number): Promise<unknown> {
     return this.customers.trajectory(id);
+  }
+
+  /** V2.2：管理员修改有效手机号 / 更多电话（多号「;」分隔）。 */
+  @Post(':id/phones')
+  @RequireRoles(ROLE.ADMIN)
+  public updatePhones(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: UpdatePhonesDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<unknown> {
+    return this.customers.updatePhones(id, body, user.id);
   }
 
   @Post('import')

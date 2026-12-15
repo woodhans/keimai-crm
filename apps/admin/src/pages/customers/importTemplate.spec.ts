@@ -34,13 +34,13 @@ describe('导入模板生成', () => {
     expect(parsed.headerRowIndex).toBe(1);
     expect(parsed.rows).toHaveLength(1);
     expect(parsed.rows[0]).toMatchObject({
-      company: '衡阳市弘湘产业更新发展有限责任公司',
-      name: '肖高柱',
-      establishDate: '2024-05-20',
-      registeredAddress: '湖南省衡阳市高新区华新大道11号C2栋306室',
-      registeredZip: '421001',
-      phone: '18173403798',
-      morePhones: '-',
+      company: '湖南德弘电热材料科技有限公司',
+      name: '王世青',
+      establishDate: '2023-02-08',
+      registeredAddress: '湖南省衡阳市珠晖区东阳渡街道衡阳（国际）眼镜小镇内',
+      industry: '包装家具',
+      phone: '13501829955;15918721909',
+      morePhones: '0734-8213379;13501973755',
     });
   });
 });
@@ -51,8 +51,8 @@ describe('导入文件解析', () => {
       toBytes([
         ['声明：本数据仅供参考……', '', '', '', '', '', ''],
         [...TEMPLATE_HEADERS],
-        ['甲公司', '张三', '2020-01-02', '某市某区 1 号', '100000', '13800010001', '-'],
-        ['乙公司', '李四', '2019/12/31', '某市某区 2 号', '200000', '13800010002', '13900010003'],
+        ['甲公司', '张三', '2020-01-02', '某市某区 1 号', '包装家具', '13800010001', '-'],
+        ['乙公司', '李四', '2019/12/31', '某市某区 2 号', '家具制造', '13800010002;13900010005', '0734-88881234'],
       ]),
     );
     expect(parsed.headerRowIndex).toBe(1);
@@ -62,19 +62,20 @@ describe('导入文件解析', () => {
       company: '乙公司',
       name: '李四',
       establishDate: '2019/12/31',
-      phone: '13800010002',
-      morePhones: '13900010003',
+      industry: '家具制造',
+      phone: '13800010002;13900010005',
+      morePhones: '0734-88881234',
     });
   });
 
-  it('手机号 / 邮编为数字单元格时按文本输出，不出科学计数法', () => {
+  it('手机号 / 所属行业为数字单元格时按文本输出，不出科学计数法', () => {
     const parsed = parseImportWorkbook(
       toBytes([
         [...TEMPLATE_HEADERS],
         ['丙公司', '王五', '2021-06-01', '某市某区 3 号', 421001, 18173403798, ''],
       ]),
     );
-    expect(parsed.rows[0]).toMatchObject({ registeredZip: '421001', phone: '18173403798' });
+    expect(parsed.rows[0]).toMatchObject({ industry: '421001', phone: '18173403798' });
   });
 
   it('全空行被丢弃，表头行本身不计入数据', () => {
@@ -116,11 +117,11 @@ describe.skipIf(fixture === undefined || fixture.length === 0)('真实企查查�
     expect(parsed.headerRowIndex).toBe(1);
     expect(parsed.rows.length).toBeGreaterThan(0);
     expect(parsed.rows[0]).toMatchObject({
-      company: '衡阳市弘湘产业更新发展有限责任公司',
-      name: '肖高柱',
-      establishDate: '2024-05-20',
-      registeredZip: '421001',
-      phone: '18173403798',
+      company: '湖南德弘电热材料科技有限公司',
+      name: '王世青',
+      establishDate: '2023-02-08',
+      industry: '包装家具',
+      phone: '13501829955;15918721909',
     });
   });
 });

@@ -17,9 +17,11 @@ function makeService(overrides: {
   logs: { save: ReturnType<typeof vi.fn> };
   whereClauses: string[];
   setCalls: unknown[];
+  updateCalls: Array<{ id: number; value: Row }>;
 } {
   const whereClauses = overrides.whereClauses ?? [];
   const setCalls: unknown[] = [];
+  const updateCalls: Array<{ id: number; value: Row }> = [];
   const logs = { save: vi.fn().mockResolvedValue({}) };
   const qb = {
     update: vi.fn().mockReturnThis(),
@@ -43,6 +45,10 @@ function makeService(overrides: {
     findOne: vi.fn((options: unknown) => overrides.findOne?.(options) ?? Promise.resolve(null)),
     save: vi.fn((entity: unknown) => overrides.save?.(entity) ?? Promise.resolve(entity as Row)),
     create: vi.fn((value: Row) => overrides.create?.(value) ?? value),
+    update: vi.fn((id: number, value: Row) => {
+      updateCalls.push({ id, value });
+      return Promise.resolve({ affected: 1 });
+    }),
     createQueryBuilder: vi.fn(() => qb),
     find: vi.fn().mockResolvedValue([]),
   };
@@ -55,7 +61,7 @@ function makeService(overrides: {
     { publish: vi.fn().mockResolvedValue(undefined) } as never,
     { find: vi.fn().mockResolvedValue([]) } as never,
   );
-  return { service, logs, whereClauses, setCalls };
+  return { service, logs, whereClauses, setCalls, updateCalls };
 }
 
 describe('明文手机号仅 ADMIN 且必记日志', () => {
@@ -101,36 +107,61 @@ describe('明文手机号仅 ADMIN 且必记日志', () => {
   });
 });
 
-describe('phone_hash 唯一查重', () => {
-  it('命中既有盲索引 → 跳过且不建新客户', async () => {
-    const { service } = makeService({
-      findOne: () => Promise.resolve({ id: 77 }),
+describe('V2.2 按 name+company upsert 导入', () => {
+  it('命中既有法定代表人+企业名称 → 全量覆盖导入字段，不新建', async () => {
+    const save = vi.fn().mockResolvedValue({ id: 1 });
+    const { service, updateCalls } = makeService({
+      findOne: () => Promise.resolve({ id: 77, version: 3 }),
+      save,
     });
     const result = await service.import(
       {
         importJobId: 'job-1',
         duplicatePolicy: 'SKIP',
-        rows: [{ name: '张三', phone: '13812342337', remark: '', phoneMask: '' } as never],
+        rows: [
+          {
+            name: '张三',
+            company: '甲公司',
+            phone: '13812342337;13912342338',
+            industry: '包装家具',
+            remark: '',
+          } as never,
+        ],
       },
       1,
     );
     expect(result.created).toBe(0);
-    expect(result.duplicated).toBe(1);
-    expect(result.customerIds).toEqual([]);
+    expect(result.updated).toBe(1);
+    expect(result.duplicated).toBe(0);
+    expect(result.customerIds).toEqual([77]);
+    expect(save).not.toHaveBeenCalled();
+    expect(updateCalls[0]).toMatchObject({ id: 77 });
+    expect(updateCalls[0]?.value).toMatchObject({
+      industry: '包装家具',
+      phoneMask: '138****2337;139****2338',
+      phoneHash: 'hash-13812342337',
+      version: 3,
+    });
   });
 
-  it('REJECT 策略抛 40903', async () => {
-    const { service } = makeService({ findOne: () => Promise.resolve({ id: 77 }) });
-    await expect(
-      service.import(
-        {
-          importJobId: 'job-2',
-          duplicatePolicy: 'REJECT',
-          rows: [{ name: '张三', phone: '13812342337', remark: '' } as never],
-        },
-        1,
-      ),
-    ).rejects.toMatchObject({ code: ERROR_CODE.DUPLICATE_PHONE_IMPORT_SKIPPED });
+  it('未命中 → 新建客户', async () => {
+    const save = vi.fn().mockResolvedValue({ id: 9 });
+    const { service, updateCalls } = makeService({
+      findOne: () => Promise.resolve(null),
+      save,
+    });
+    const result = await service.import(
+      {
+        importJobId: 'job-2',
+        duplicatePolicy: 'SKIP',
+        rows: [{ name: '李四', company: '乙公司', phone: '13800010001', remark: '' } as never],
+      },
+      1,
+    );
+    expect(result.created).toBe(1);
+    expect(result.updated).toBe(0);
+    expect(updateCalls).toHaveLength(0);
+    expect(save).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -163,7 +194,7 @@ describe('企查查模板导入（逐行校验，不整批拒绝）', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('脏格式手机号被规范化，工商四列按规范化结果落库', async () => {
+  it('多手机号与更多电话整体规范化，所属行业按新模板落库', async () => {
     const created: Row[] = [];
     const { service } = makeService({
       findOne: () => Promise.resolve(null),
@@ -180,13 +211,13 @@ describe('企查查模板导入（逐行校验，不整批拒绝）', () => {
         rows: [
           {
             name: ' 肖高柱 ',
-            phone: '+86 181-7340-3798',
+            phone: '13501829955;15918721909',
             remark: '',
             company: '衡阳市弘湘产业更新发展有限责任公司',
             establishDate: '2024/5/20',
             registeredAddress: '湖南省衡阳市高新区华新大道11号C2栋306室',
-            registeredZip: '421001',
-            morePhones: '-',
+            industry: '家具制造业',
+            morePhones: '0734-8213379;13501973755',
           } as never,
         ],
       },
@@ -196,12 +227,51 @@ describe('企查查模板导入（逐行校验，不整批拒绝）', () => {
     expect(result.failed).toEqual([]);
     expect(created[0]).toMatchObject({
       name: '肖高柱',
-      phoneHash: 'hash-18173403798',
+      phoneHash: 'hash-13501829955',
+      phoneMask: '135****9955;159****1909',
       establishDate: '2024-05-20',
       registeredAddress: '湖南省衡阳市高新区华新大道11号C2栋306室',
-      registeredZip: '421001',
-      morePhones: null,
+      industry: '家具制造业',
+      morePhones: '0734-8213379;13501973755',
     });
+  });
+});
+
+describe('V2.2 管理员改手机号', () => {
+  it('多号整体加密并写脱敏串，更多电话按「;」规范化', async () => {
+    const { service, updateCalls, logs } = makeService({
+      findOne: () => Promise.resolve({ id: 12, morePhones: '0734-1111111', version: 6 }),
+    });
+    const result = await service.updatePhones(
+      12,
+      {
+        phone: '13812342337;13912342338',
+        morePhones: '0734-8213379、13501973755',
+      } as never,
+      5,
+    );
+    expect(result).toMatchObject({
+      customerId: 12,
+      phoneMask: '138****2337;139****2338',
+      morePhones: '0734-8213379;13501973755',
+    });
+    expect(updateCalls[0]?.value).toMatchObject({
+      phoneHash: 'hash-13812342337',
+      phoneMask: '138****2337;139****2338',
+      version: 6,
+    });
+    expect(logs.save).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'CUSTOMER_PHONES_UPDATED', userId: 5 }),
+    );
+  });
+
+  it('无合法手机号时拒绝修改', async () => {
+    const { service } = makeService({
+      findOne: () => Promise.resolve({ id: 12, morePhones: null, version: 0 }),
+    });
+    await expect(
+      service.updatePhones(12, { phone: '0734-8213379' } as never, 5),
+    ).rejects.toMatchObject({ code: ERROR_CODE.VALIDATION_FAILED });
   });
 });
 

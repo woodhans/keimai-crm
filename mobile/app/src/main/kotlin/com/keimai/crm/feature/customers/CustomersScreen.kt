@@ -16,6 +16,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
@@ -37,6 +38,7 @@ import com.keimai.crm.core.net.CustomerListItemDto
 import com.keimai.crm.core.net.ErrorCodes
 import com.keimai.crm.core.net.TokenStore
 import com.keimai.crm.core.net.clearIfUnauthorized
+import com.keimai.crm.data.repo.CustomerFilters
 import com.keimai.crm.data.repo.CustomerRepository
 import com.keimai.crm.ui.common.Dict
 import com.keimai.crm.ui.common.LoadingBox
@@ -71,6 +73,10 @@ class CustomersViewModel @Inject constructor(
         val error: String? = null,
         val claimingId: Long? = null,
         val notice: String? = null,
+        /** V2.2 公共池筛选条件；我的客户不展示筛选入口。 */
+        val nameFilter: String = "",
+        val addressFilter: String = "",
+        val industryFilter: String = "",
     ) {
         /** 总页数；无数据时至少 1 页。 */
         val totalPages: Int
@@ -106,6 +112,21 @@ class CustomersViewModel @Inject constructor(
 
     fun clearNotice() = _state.update { it.copy(notice = null) }
 
+    fun setNameFilter(value: String) {
+        _state.update { it.copy(nameFilter = value, page = 1) }
+        load(_state.value.pool, 1)
+    }
+
+    fun setAddressFilter(value: String) {
+        _state.update { it.copy(addressFilter = value, page = 1) }
+        load(_state.value.pool, 1)
+    }
+
+    fun setIndustryFilter(value: String) {
+        _state.update { it.copy(industryFilter = value, page = 1) }
+        load(_state.value.pool, 1)
+    }
+
     /** 抢领必须回传列表里的 version（乐观锁），否则服务端 40910。 */
     fun claim(item: CustomerListItemDto) {
         _state.update { it.copy(claimingId = item.id) }
@@ -133,8 +154,14 @@ class CustomersViewModel @Inject constructor(
     private fun load(pool: Boolean, page: Int) {
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
+            val state = _state.value
+            val filters = CustomerFilters(
+                keyword = state.nameFilter.trim().ifEmpty { null },
+                registeredAddress = state.addressFilter.trim().ifEmpty { null },
+                industry = state.industryFilter.trim().ifEmpty { null },
+            )
             val result = if (pool) {
-                repo.pool(page = page, pageSize = PAGE_SIZE)
+                repo.pool(page = page, pageSize = PAGE_SIZE, filters = filters)
             } else {
                 repo.myCustomers(page = page, pageSize = PAGE_SIZE)
             }
@@ -184,6 +211,32 @@ fun CustomersScreen(
                     onClick = { viewModel.switchTab(true) },
                     text = { Text("公共池") },
                 )
+            }
+
+            if (state.pool) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    OutlinedTextField(
+                        value = state.nameFilter,
+                        onValueChange = viewModel::setNameFilter,
+                        label = { Text("姓名") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = state.addressFilter,
+                        onValueChange = viewModel::setAddressFilter,
+                        label = { Text("公司地址") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = state.industryFilter,
+                        onValueChange = viewModel::setIndustryFilter,
+                        label = { Text("所属行业") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
 
             Row(
@@ -271,11 +324,30 @@ private fun CustomerRow(
                 StatusTag(Dict.customerStatus(item.status), Dict.statusColor(item.status))
             }
 
-            Text(
-                text = item.phoneMask,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            val phones = item.phones.ifEmpty { listOf(item.phoneMask) }
+            phones.forEachIndexed { index, phone ->
+                Text(
+                    text = "手机号${index + 1}：$phone",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            if (!item.industry.isNullOrBlank()) {
+                Text(
+                    text = "所属行业：${item.industry}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            if (!item.registeredAddress.isNullOrBlank()) {
+                Text(
+                    text = "公司地址：${item.registeredAddress}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),

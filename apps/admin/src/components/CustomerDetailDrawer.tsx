@@ -3,10 +3,11 @@
  * 明文手机号按 shared 角色超集仅 ADMIN 可见；其余字段两角色展示相同。
  */
 
-import { Descriptions, Drawer, Tabs, Tag, Typography } from 'antd';
-import type { ReactElement } from 'react';
+import { Button, Descriptions, Drawer, Input, Modal, Space, Tabs, Tag, Typography, message } from 'antd';
+import { useState, type ReactElement } from 'react';
 import { ROLE, roleAllows } from '@keimai/shared';
-import type { CustomerDetail } from '../api/customer';
+import { updateCustomerPhones, type CustomerDetail } from '../api/customer';
+import { BizError } from '../api/client';
 import { useAuthStore } from '../stores/auth';
 
 const { Text } = Typography;
@@ -47,20 +48,39 @@ export function statusTag(
   return <Tag color={found?.color ?? 'default'}>{found?.label ?? value}</Tag>;
 }
 
+/** V2.2：按「手机号1 / 手机号2 / 手机号3」逐号展示。 */
+function phoneDescriptionItems(prefix: string, values: readonly string[]): ReactElement[] {
+  if (values.length === 0) {
+    return [<Descriptions.Item key={`${prefix}-empty`} label={`${prefix}1`}>—</Descriptions.Item>];
+  }
+  return values.map((value, index) => (
+    <Descriptions.Item key={`${prefix}-${index}-${value}`} label={`${prefix}${index + 1}`}>
+      {value || '—'}
+    </Descriptions.Item>
+  ));
+}
+
 interface CustomerDetailDrawerProps {
   readonly detail: CustomerDetail | null;
   readonly open: boolean;
   readonly onClose: () => void;
+  /** 管理员改手机号成功后通知父组件刷新列表 / 详情。 */
+  readonly onChanged?: () => void;
 }
 
 export function CustomerDetailDrawer({
   detail,
   open,
   onClose,
+  onChanged,
 }: CustomerDetailDrawerProps): ReactElement {
   const role = useAuthStore((state) => state.role);
   /** 明文手机号：按 shared 角色超集仅 ADMIN 可见。 */
   const canPlain: boolean = role !== null && roleAllows(role, ROLE.ADMIN);
+  const [editing, setEditing] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [phoneDraft, setPhoneDraft] = useState<string>('');
+  const [moreDraft, setMoreDraft] = useState<string>('');
 
   const plainTab =
     canPlain && detail !== null
@@ -68,28 +88,80 @@ export function CustomerDetailDrawer({
           {
             key: 'plain',
             label: '明文手机号',
-            children: <Text copyable>{detail.phonePlain ?? '—'}</Text>,
+            children: (
+              <Space direction="vertical" size={2}>
+                {detail.phonePlainList.length === 0 ? (
+                  <Text>{detail.phonePlain ?? '—'}</Text>
+                ) : (
+                  detail.phonePlainList.map((phone, index) => (
+                    <Text key={`${phone}-${index}`} copyable>
+                      手机号{index + 1}：{phone}
+                    </Text>
+                  ))
+                )}
+              </Space>
+            ),
           },
         ]
       : [];
 
+  function startEdit(): void {
+    if (detail === null) return;
+    setPhoneDraft(detail.phonePlainList.join(';') || detail.phoneMask);
+    setMoreDraft(detail.morePhones ?? '');
+    setEditing(true);
+  }
+
+  async function saveEdit(): Promise<void> {
+    if (detail === null) return;
+    if (phoneDraft.trim() === '') {
+      message.warning('请填写有效手机号');
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateCustomerPhones(detail.id, {
+        phone: phoneDraft.trim(),
+        morePhones: moreDraft,
+      });
+      message.success('手机号已更新');
+      setEditing(false);
+      onChanged?.();
+    } catch (error: unknown) {
+      message.error(error instanceof BizError ? error.message : '修改手机号失败');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <Drawer title="客户详情" open={open} width={560} onClose={onClose}>
+    <Drawer
+      title="客户详情"
+      open={open}
+      width={560}
+      onClose={onClose}
+      extra={
+        canPlain &&
+        detail !== null && (
+          <Button size="small" onClick={startEdit}>
+            编辑手机号
+          </Button>
+        )
+      }
+    >
       {detail !== null && (
         <>
           <Descriptions column={1} bordered size="small">
             <Descriptions.Item label="ID">{detail.id}</Descriptions.Item>
             <Descriptions.Item label="法定代表人">{detail.name}</Descriptions.Item>
-            <Descriptions.Item label="手机号">{detail.phoneMask}</Descriptions.Item>
+            {phoneDescriptionItems('手机号', detail.phones)}
             <Descriptions.Item label="企业名称">{detail.company ?? '—'}</Descriptions.Item>
             <Descriptions.Item label="成立日期">{detail.establishDate ?? '—'}</Descriptions.Item>
-            <Descriptions.Item label="注册地址">
+            <Descriptions.Item label="公司地址">
               {detail.registeredAddress ?? '—'}
             </Descriptions.Item>
-            <Descriptions.Item label="注册地址邮编">
-              {detail.registeredZip ?? '—'}
-            </Descriptions.Item>
-            <Descriptions.Item label="更多电话">{detail.morePhones ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="所属行业">{detail.industry ?? '—'}</Descriptions.Item>
+            {phoneDescriptionItems('更多电话', detail.morePhoneList)}
             <Descriptions.Item label="微信">{detail.wechatId ?? '—'}</Descriptions.Item>
             <Descriptions.Item label="职务">{detail.title ?? '—'}</Descriptions.Item>
             <Descriptions.Item label="备注">{detail.remark}</Descriptions.Item>
@@ -105,6 +177,36 @@ export function CustomerDetailDrawer({
           {plainTab.length > 0 && <Tabs style={{ marginTop: 16 }} items={plainTab} />}
         </>
       )}
+
+      <Modal
+        title="编辑手机号"
+        open={editing}
+        confirmLoading={saving}
+        onOk={(): void => {
+          void saveEdit();
+        }}
+        onCancel={(): void => setEditing(false)}
+        okText="保存"
+        cancelText="取消"
+      >
+        <Space direction="vertical" style={{ width: '100%' }}>
+          <Typography.Text type="secondary">
+            多个号码请用「;」分隔；有效手机号只识别 11 位大陆手机号，更多电话可含固话。
+          </Typography.Text>
+          <Input.TextArea
+            rows={2}
+            placeholder="有效手机号，如 13501829955;15918721909"
+            value={phoneDraft}
+            onChange={(event): void => setPhoneDraft(event.target.value)}
+          />
+          <Input.TextArea
+            rows={2}
+            placeholder="更多电话，如 0734-8213379;13501973755"
+            value={moreDraft}
+            onChange={(event): void => setMoreDraft(event.target.value)}
+          />
+        </Space>
+      </Modal>
     </Drawer>
   );
 }

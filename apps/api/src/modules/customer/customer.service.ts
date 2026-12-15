@@ -1,6 +1,6 @@
 /**
- * 客户服务：DataScope 列表 / 明文仅 ADMIN 且留痕 / phone_hash 去重导入 /
- * 公共池 / 抢领原子条件更新 / 分配 / 回收 / 全量轨迹。
+ * 客户服务：DataScope 列表 / 明文仅 ADMIN 且留痕 / V2.2 name+company upsert 导入 /
+ * 公共池 / 抢领原子条件更新 / 分配 / 回收 / 全量轨迹 / 管理员改手机号。
  *
  * ★ 抢领铁律：UPDATE customer SET owner_id=:me, version=version+1
  *   WHERE id=? AND owner_id IS NULL AND version=? —— 100 并发仅 1 成功。
@@ -8,13 +8,13 @@
 
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, IsNull, Repository, SelectQueryBuilder } from 'typeorm';
+import { DataSource, FindOptionsWhere, In, IsNull, Like, Repository, SelectQueryBuilder } from 'typeorm';
 import {
   ERROR_CODE,
   EVENT_NAME,
-  DUPLICATE_POLICY,
   normalizeImportDate,
-  normalizeImportPhone,
+  normalizeImportMorePhones,
+  normalizeImportPhones,
   normalizeImportText,
   normalizePageQuery,
   type Paginated,
@@ -42,6 +42,8 @@ import type {
   CustomerListItem,
   CustomerListQuery,
   TrajectoryItem,
+  UpdatePhonesDto,
+  UpdatePhonesResponse,
 } from './customer.dto';
 
 @Injectable()
@@ -71,6 +73,8 @@ export class CustomerService {
       'c.name',
       'c.company',
       'c.phoneMask',
+      'c.registeredAddress',
+      'c.industry',
       'c.ownerId',
       'c.poolStatus',
       'c.status',
@@ -84,6 +88,14 @@ export class CustomerService {
     }
     if (query.status !== undefined) {
       qb.andWhere('c.status = :status', { status: query.status });
+    }
+    if (query.industry !== undefined && query.industry.trim() !== '') {
+      qb.andWhere('c.industry LIKE :industry', { industry: `%${query.industry.trim()}%` });
+    }
+    if (query.registeredAddress !== undefined && query.registeredAddress.trim() !== '') {
+      qb.andWhere('c.registered_address LIKE :registeredAddress', {
+        registeredAddress: `%${query.registeredAddress.trim()}%`,
+      });
     }
     if (query.assignedOnly === '1' || query.assignedOnly === 1) {
       qb.andWhere('c.owner_id IS NOT NULL');
@@ -112,6 +124,8 @@ export class CustomerService {
     if (plainAllowed) {
       phonePlain = this.aes.decrypt(row.phoneEnc.toString('utf8'));
     }
+    const phonePlainList: readonly string[] = CustomerService.splitPhones(phonePlain);
+    const morePhoneList: readonly string[] = CustomerService.splitPhones(row.morePhones);
     const names = await this.ownerNameMap([row]);
     return {
       ...this.toListItem(row, names),
@@ -121,6 +135,8 @@ export class CustomerService {
       title: row.title,
       source: row.source,
       phonePlain,
+      phonePlainList,
+      morePhoneList,
       establishDate: CustomerService.toDateString(row.establishDate),
       registeredAddress: row.registeredAddress,
       registeredZip: row.registeredZip,
@@ -129,24 +145,26 @@ export class CustomerService {
   }
 
   /**
-   * 导入：phone_hash 唯一查重；重复按策略跳过（40903 计数）或整批拒绝。
+   * V2.2 导入：按「法定代表人 + 企业名称」upsert。
+   * - 命中：全量覆盖导入字段（工商资料 / 多手机号 / 更多电话），不动 owner/status/version 等系统字段；
+   * - 未命中：新建客户并置初始池状态。
    *
-   * ★ 企查查模板适配：单行脏数据（姓名空 / 手机号无法规范化）只记入 failed[]，
-   *   不再让整批 422；工商四列按 normalizeImport* 规范化后落库。
+   * duplicatePolicy 为兼容旧客户端保留，V2.2 起不再按手机号跳过 / 拒绝。
+   * 单行脏数据（姓名空 / 无合法手机号）只记入 failed[]，不废整批。
    */
   public async import(
     request: CustomerImportRequest,
     operatorId: number,
   ): Promise<CustomerImportResponse> {
     const created: number[] = [];
-    let duplicated = 0;
+    const updated: number[] = [];
     const failed: Array<{ rowIndex: number; code: number; reason: string }> = [];
 
     for (let index = 0; index < request.rows.length; index += 1) {
       const row = request.rows[index];
       if (row === undefined) continue;
 
-      const name = (row.name ?? '').trim().slice(0, 64);
+      const name = normalizeImportText(row.name)?.slice(0, 64) ?? '';
       if (name === '') {
         failed.push({
           rowIndex: index,
@@ -155,8 +173,8 @@ export class CustomerService {
         });
         continue;
       }
-      const phone = normalizeImportPhone(row.phone);
-      if (phone === null) {
+      const phones = normalizeImportPhones(row.phone);
+      if (phones === null) {
         failed.push({
           rowIndex: index,
           code: ERROR_CODE.VALIDATION_FAILED,
@@ -164,34 +182,42 @@ export class CustomerService {
         });
         continue;
       }
+      const firstPhone = CustomerService.splitPhones(phones)[0];
+      if (firstPhone === undefined) continue;
 
-      const hash = this.blind.blindIndex(phone);
-      const existing = await this.customers.findOne({
-        where: { phoneHash: hash },
-        select: { id: true },
-      });
-      if (existing !== null) {
-        if (request.duplicatePolicy === DUPLICATE_POLICY.REJECT) {
-          throw new BizException(ERROR_CODE.DUPLICATE_PHONE_IMPORT_SKIPPED);
-        }
-        duplicated += 1;
-        continue;
-      }
+      const company = normalizeImportText(row.company)?.slice(0, 128) ?? null;
+      const morePhones = normalizeImportMorePhones(row.morePhones)?.slice(0, 255) ?? null;
+      const values: Partial<CustomerEntity> = {
+        name,
+        company,
+        phoneEnc: Buffer.from(this.aes.encrypt(phones), 'utf8'),
+        phoneHash: this.blind.blindIndex(firstPhone),
+        phoneMask: CustomerService.maskPhones(CustomerService.splitPhones(phones)),
+        wechatId: normalizeImportText(row.wechatId)?.slice(0, 64) ?? null,
+        remark: (row.remark ?? '').slice(0, 128),
+        title: normalizeImportText(row.title)?.slice(0, 64) ?? null,
+        source: normalizeImportText(row.source)?.slice(0, 32) ?? null,
+        establishDate: normalizeImportDate(row.establishDate),
+        registeredAddress: normalizeImportText(row.registeredAddress)?.slice(0, 255) ?? null,
+        industry: normalizeImportText(row.industry)?.slice(0, 64) ?? null,
+        registeredZip: normalizeImportText(row.registeredZip)?.slice(0, 16) ?? null,
+        morePhones,
+      };
+
       try {
+        const existing = await this.customers.findOne({
+          where: { name, company: company === null ? IsNull() : company },
+          select: { id: true, version: true },
+        });
+        if (existing !== null) {
+          // ★ 显式写回原 version，阻止 TypeORM @VersionColumn 自动自增：
+          //   批量重导入不能让正在抢领 / 分配的页面乐观锁失效。
+          await this.customers.update(existing.id, { ...values, version: existing.version });
+          updated.push(existing.id);
+          continue;
+        }
         const entity = this.customers.create({
-          name,
-          phoneEnc: Buffer.from(this.aes.encrypt(phone), 'utf8'),
-          phoneHash: hash,
-          phoneMask: AesGcmService.mask(phone),
-          wechatId: normalizeImportText(row.wechatId)?.slice(0, 64) ?? null,
-          remark: (row.remark ?? '').slice(0, 128),
-          company: normalizeImportText(row.company)?.slice(0, 128) ?? null,
-          title: normalizeImportText(row.title)?.slice(0, 64) ?? null,
-          source: normalizeImportText(row.source)?.slice(0, 32) ?? null,
-          establishDate: normalizeImportDate(row.establishDate),
-          registeredAddress: normalizeImportText(row.registeredAddress)?.slice(0, 255) ?? null,
-          registeredZip: normalizeImportText(row.registeredZip)?.slice(0, 16) ?? null,
-          morePhones: normalizeImportText(row.morePhones)?.slice(0, 255) ?? null,
+          ...values,
           ownerId: null,
           taskId: null,
           status: 'PENDING',
@@ -208,8 +234,8 @@ export class CustomerService {
       } catch {
         failed.push({
           rowIndex: index,
-          code: ERROR_CODE.DUPLICATE_PHONE_IMPORT_SKIPPED,
-          reason: 'insert failed',
+          code: ERROR_CODE.VALIDATION_FAILED,
+          reason: '保存客户失败',
         });
       }
     }
@@ -217,13 +243,17 @@ export class CustomerService {
     await this.audit(operatorId, 'CUSTOMER_IMPORT', null, {
       importJobId: request.importJobId,
       created: created.length,
-      duplicated,
+      updated: updated.length,
       failed: failed.length,
     });
     await this.events.publish(
       EVENT_NAME.IMPORT_FINISHED,
       { type: 'USER', id: operatorId },
-      { importJobId: request.importJobId, created: created.length, duplicated },
+      {
+        importJobId: request.importJobId,
+        created: created.length,
+        updated: updated.length,
+      },
       request.importJobId,
       new Date().toISOString(),
     );
@@ -231,10 +261,47 @@ export class CustomerService {
       importJobId: request.importJobId,
       total: request.rows.length,
       created: created.length,
-      duplicated,
+      updated: updated.length,
+      duplicated: 0,
       failed,
-      customerIds: created,
+      customerIds: [...created, ...updated],
     };
+  }
+
+  /** 管理员修改有效手机号 / 更多电话；多号以「;」分隔，明文密文整体重写。 */
+  public async updatePhones(
+    id: number,
+    body: UpdatePhonesDto,
+    operatorId: number,
+  ): Promise<UpdatePhonesResponse> {
+    const row = await this.customers.findOne({
+      where: { id },
+      select: { id: true, morePhones: true, version: true },
+    });
+    if (row === null) throw new BizException(ERROR_CODE.NOT_FOUND);
+
+    const phones = normalizeImportPhones(body.phone);
+    if (phones === null) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+    const phoneMask = CustomerService.maskPhones(CustomerService.splitPhones(phones));
+    const morePhones =
+      body.morePhones === undefined
+        ? row.morePhones
+        : normalizeImportMorePhones(body.morePhones)?.slice(0, 255) ?? null;
+
+    await this.customers.update(id, {
+      phoneEnc: Buffer.from(this.aes.encrypt(phones), 'utf8'),
+      phoneHash: this.blind.blindIndex(CustomerService.splitPhones(phones)[0] ?? ''),
+      phoneMask,
+      morePhones,
+      // 管理员改资料不应让前端正在进行的抢领 / 分配乐观锁失效。
+      version: row.version,
+    });
+    await this.audit(operatorId, 'CUSTOMER_PHONES_UPDATED', id, {
+      customerId: id,
+      phoneMask,
+      morePhones,
+    });
+    return { customerId: id, phoneMask, morePhones };
   }
 
   /**
@@ -246,9 +313,30 @@ export class CustomerService {
   ): Promise<readonly CustomerListItem[] | Paginated<CustomerListItem>> {
     const { page, pageSize } = normalizePageQuery(query);
     const paged = query.page !== undefined || query.pageSize !== undefined;
+    const where: FindOptionsWhere<CustomerEntity> = { ownerId: IsNull() };
+    if (query.keyword !== undefined && query.keyword.trim() !== '') {
+      where.name = Like(`%${query.keyword.trim()}%`);
+    }
+    if (query.industry !== undefined && query.industry.trim() !== '') {
+      where.industry = Like(`%${query.industry.trim()}%`);
+    }
+    if (query.registeredAddress !== undefined && query.registeredAddress.trim() !== '') {
+      where.registeredAddress = Like(`%${query.registeredAddress.trim()}%`);
+    }
     const [rows, total] = await this.customers.findAndCount({
-      where: { ownerId: IsNull() },
-      select: ['id', 'name', 'phoneMask', 'ownerId', 'poolStatus', 'status', 'version'],
+      where,
+      select: [
+        'id',
+        'name',
+        'company',
+        'phoneMask',
+        'registeredAddress',
+        'industry',
+        'ownerId',
+        'poolStatus',
+        'status',
+        'version',
+      ],
       order: { lastReturnedAt: 'DESC', id: 'DESC' },
       take: pageSize,
       skip: (page - 1) * pageSize,
@@ -419,12 +507,29 @@ export class CustomerService {
     return qb;
   }
 
+  /** 「;」分隔串 → 去空数组；兼容旧库里单号 / NULL / 空串。 */
+  private static splitPhones(value: string | null): readonly string[] {
+    if (value === null || value === undefined) return [];
+    return value
+      .split(';')
+      .map((phone) => phone.trim())
+      .filter((phone) => phone.length > 0);
+  }
+
+  /** 多号逐号脱敏后再用「;」拼接，列表与详情口径一致。 */
+  private static maskPhones(phones: readonly string[]): string {
+    return phones.map((phone) => AesGcmService.mask(phone)).join(';');
+  }
+
   private toListItem(row: CustomerEntity, names: Map<string, string>): CustomerListItem {
     return {
       id: row.id,
       name: row.name,
       company: row.company ?? null,
       phoneMask: row.phoneMask,
+      phones: CustomerService.splitPhones(row.phoneMask),
+      registeredAddress: row.registeredAddress ?? null,
+      industry: row.industry ?? null,
       ownerId: row.ownerId ?? null,
       // bigint 在 MySQL 驱动下可能是 string，统一按字符串键查表，避免姓名丢失。
       ownerName: row.ownerId === null ? null : names.get(String(row.ownerId)) ?? null,

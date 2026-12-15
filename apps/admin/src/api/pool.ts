@@ -9,7 +9,11 @@ import type { Paginated } from '@keimai/shared';
 export interface PoolItem {
   readonly id: number;
   readonly name: string;
+  readonly company: string | null;
   readonly phoneMask: string;
+  readonly phones: readonly string[];
+  readonly registeredAddress: string | null;
+  readonly industry: string | null;
   readonly poolStatus: string;
   readonly poolReturnSeq: number;
   readonly latestSystemTagContent: string | null;
@@ -22,6 +26,16 @@ export function listPoolItems(limit = 200): Promise<readonly PoolItem[]> {
 }
 
 /** CH-25 服务端分页（兼容式：带 page 参数后端返回 Paginated）。 */
-export function listPoolItemsPaged(page: number, pageSize = 20): Promise<Paginated<PoolItem>> {
-  return apiGet<Paginated<PoolItem>>('/pool', { page, pageSize });
+export interface PoolListQuery {
+  readonly keyword?: string;
+  readonly registeredAddress?: string;
+  readonly industry?: string;
+}
+
+export function listPoolItemsPaged(
+  page: number,
+  pageSize = 20,
+  query: PoolListQuery = {},
+): Promise<Paginated<PoolItem>> {
+  return apiGet<Paginated<PoolItem>>('/pool', { page, pageSize, ...query });
 }

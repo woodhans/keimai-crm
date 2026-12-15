@@ -13,6 +13,9 @@ export class PoolController {
     @Query('limit') limit?: string,
     @Query('page') pageRaw?: string,
     @Query('pageSize') pageSizeRaw?: string,
+    @Query('keyword') keyword?: string,
+    @Query('registeredAddress') registeredAddress?: string,
+    @Query('industry') industry?: string,
   ): Promise<unknown> {
     const page = parsePageParam(pageRaw);
     const pageSize = parsePageParam(pageSizeRaw);
@@ -21,6 +24,7 @@ export class PoolController {
     const paged = page !== undefined || pageSize !== undefined;
     const source = this.pool.list(
       paged ? 500 : limit === undefined ? 200 : Math.min(Number(limit), 500),
+      { keyword, registeredAddress, industry },
     );
     return withPagination(source, { page, pageSize });
   }

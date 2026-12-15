@@ -21,6 +21,12 @@ export interface CustomerListItem {
   /** 企业名称（CH-28 分配弹窗只读展示）。 */
   readonly company: string | null;
   readonly phoneMask: string;
+  /** V2.2 脱敏手机号数组（列表/详情按「;」拆）。 */
+  readonly phones: readonly string[];
+  /** V2.2 公司地址（= 注册地址）。 */
+  readonly registeredAddress: string | null;
+  /** V2.2 所属行业。 */
+  readonly industry: string | null;
   readonly ownerId: number | null;
   /** 归属业务员姓名（sys_user.name）；公共池（ownerId=null）为 null。 */
   readonly ownerName: string | null;
@@ -37,7 +43,11 @@ export interface CustomerDetail extends CustomerListItem {
   readonly source: string | null;
   /** 仅 ADMIN 明文查看时填充；其余角色恒 null。 */
   readonly phonePlain: string | null;
-  /** 企查查模板工商字段（V2.1.3）。 */
+  /** V2.2 明文手机号数组（仅 ADMIN 非空）。 */
+  readonly phonePlainList: readonly string[];
+  /** V2.2 更多电话数组（含固话）。 */
+  readonly morePhoneList: readonly string[];
+  /** 企查查模板工商字段（V2.1.3 / V2.2）。 */
   readonly establishDate: string | null;
   readonly registeredAddress: string | null;
   readonly registeredZip: string | null;
@@ -56,6 +66,10 @@ export interface CustomerListQuery {
   readonly keyword?: string;
   readonly poolStatus?: string;
   readonly status?: string;
+  /** V2.2 所属行业模糊筛选。 */
+  readonly industry?: string;
+  /** V2.2 公司地址（注册地址）模糊筛选。 */
+  readonly registeredAddress?: string;
   /** CH-27：仅已分配客户（任务页）。 */
   readonly assignedOnly?: boolean;
   readonly page?: number;
@@ -102,6 +116,20 @@ export function getTrajectory(id: number): Promise<readonly TrajectoryItem[]> {
 
 export function importCustomers(body: CustomerImportRequest): Promise<CustomerImportResponse> {
   return apiPost<CustomerImportResponse>('/customers/import', body);
+}
+
+/** V2.2：管理员修改有效手机号 / 更多电话（多号「;」分隔）。 */
+export interface UpdatePhonesResponse {
+  readonly customerId: number;
+  readonly phoneMask: string;
+  readonly morePhones: string | null;
+}
+
+export function updateCustomerPhones(
+  id: number,
+  body: { phone: string; morePhones?: string },
+): Promise<UpdatePhonesResponse> {
+  return apiPost<UpdatePhonesResponse>(`/customers/${id}/phones`, body);
 }
 
 export function claimCustomer(

@@ -45,6 +45,12 @@ data class CustomerListItemDto(
     val id: Long,
     val name: String,
     val phoneMask: String,
+    /** V2.2 企业名称 / 公司地址 / 所属行业，列表展示用。 */
+    val company: String? = null,
+    val registeredAddress: String? = null,
+    val industry: String? = null,
+    /** V2.2 脱敏手机号逐号拆分（服务端按「;」拆好）。 */
+    val phones: List<String> = emptyList(),
     val ownerId: Long? = null,
     val ownerName: String? = null,
     val poolStatus: String = "",
@@ -87,6 +93,12 @@ data class CustomerDetailDto(
     val establishDate: String? = null,
     val registeredAddress: String? = null,
     val registeredZip: String? = null,
+    /** V2.2 所属行业（新模板第 5 列，取代邮编展示）。 */
+    val industry: String? = null,
+    /** V2.2 多号拆分：手机号1/2/3 与更多电话1/2/3。 */
+    val phones: List<String> = emptyList(),
+    val phonePlainList: List<String> = emptyList(),
+    val morePhoneList: List<String> = emptyList(),
     val morePhones: String? = null,
 )
 

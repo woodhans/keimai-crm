@@ -65,6 +65,23 @@ import javax.inject.Inject
 internal fun trajectoryKey(index: Int, row: TrajectoryDto): String =
     "$index|${row.at}|${row.action}|${row.actorId ?: "null"}"
 
+/** 「;」分隔串 → 逐号列表；兼容服务端旧版只下发字符串的情况。 */
+internal fun splitPhoneValues(raw: String?): List<String> =
+    raw?.split(';')
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        .orEmpty()
+
+/** V2.2 展示口径：手机号1 / 手机号2 / 手机号3、更多电话1 / 更多电话2 / 更多电话3。 */
+internal fun labeledPhoneValues(prefix: String, values: List<String>): List<Pair<String, String>> {
+    val cleaned = values.map { it.trim() }.filter { it.isNotEmpty() }
+    return if (cleaned.isEmpty()) {
+        listOf("${prefix}1" to "—")
+    } else {
+        cleaned.mapIndexed { index, value -> "${prefix}${index + 1}" to value }
+    }
+}
+
 @HiltViewModel
 class CustomerDetailViewModel @Inject constructor(
     private val repo: CustomerRepository,
@@ -192,15 +209,24 @@ fun CustomerDetailScreen(
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
                             InfoRow("法定代表人", detail.name)
-                            InfoRow("手机号", detail.phoneMask)
+                            val phoneValues = detail.phonePlainList
+                                .ifEmpty { detail.phones }
+                                .ifEmpty { splitPhoneValues(detail.phoneMask) }
+                            labeledPhoneValues("手机号", phoneValues).forEach { (label, value) ->
+                                InfoRow(label, value)
+                            }
                             InfoRow("公司", detail.company)
                             InfoRow("职位", detail.title)
                             InfoRow("微信", detail.wechatId)
                             InfoRow("来源", detail.source)
                             InfoRow("成立日期", detail.establishDate)
-                            InfoRow("注册地址", detail.registeredAddress)
-                            InfoRow("注册地址邮编", detail.registeredZip)
-                            InfoRow("更多电话", detail.morePhones)
+                            InfoRow("公司地址", detail.registeredAddress)
+                            InfoRow("所属行业", detail.industry)
+                            val moreValues = detail.morePhoneList
+                                .ifEmpty { splitPhoneValues(detail.morePhones) }
+                            labeledPhoneValues("更多电话", moreValues).forEach { (label, value) ->
+                                InfoRow(label, value)
+                            }
                             InfoRow("业务员", detail.ownerName ?: "未分配")
                             InfoRow("备注", detail.remark)
                         }

@@ -16,16 +16,45 @@ import javax.inject.Singleton
  *
  * 列表/详情**永远脱敏**；SALES 拨号码走 /calls/token 一次性下发，不从客户接口取明文。
  */
+/** V2.2 列表筛选；空字符串由 ViewModel 过滤成 null。 */
+data class CustomerFilters(
+    val keyword: String? = null,
+    val registeredAddress: String? = null,
+    val industry: String? = null,
+)
+
 @Singleton
 class CustomerRepository @Inject constructor(
     private val api: ApiService,
 ) {
 
-    suspend fun myCustomers(page: Int = 1, pageSize: Int = 50): ApiResult<CustomerPageDto> =
-        callApi { api.customers(page = page, pageSize = pageSize) }
+    suspend fun myCustomers(
+        page: Int = 1,
+        pageSize: Int = 50,
+        filters: CustomerFilters = CustomerFilters(),
+    ): ApiResult<CustomerPageDto> = callApi {
+        api.customers(
+            page = page,
+            pageSize = pageSize,
+            keyword = filters.keyword,
+            registeredAddress = filters.registeredAddress,
+            industry = filters.industry,
+        )
+    }
 
-    suspend fun pool(page: Int = 1, pageSize: Int = 50): ApiResult<CustomerPageDto> =
-        callApi { api.pool(page = page, pageSize = pageSize) }
+    suspend fun pool(
+        page: Int = 1,
+        pageSize: Int = 50,
+        filters: CustomerFilters = CustomerFilters(),
+    ): ApiResult<CustomerPageDto> = callApi {
+        api.pool(
+            page = page,
+            pageSize = pageSize,
+            keyword = filters.keyword,
+            registeredAddress = filters.registeredAddress,
+            industry = filters.industry,
+        )
+    }
 
     suspend fun detail(customerId: Long): ApiResult<CustomerDetailDto> =
         callApi { api.customerDetail(customerId) }

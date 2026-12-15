@@ -1,9 +1,10 @@
 /**
  * POST /customers/import 的请求/响应契约（B1 补充，不修改任何既有契约）。
- * 手机号盲索引 uk_phone_hash 是唯一查重依据；重复行按 duplicatePolicy 处理。
+ * V2.2 起去重键改为「法定代表人 + 企业名称」upsert；phone_hash 降级为普通索引，
+ * 仅存首个手机号的盲索引供检索。一个客户可有多个手机号（; 分隔整体加密）。
  *
- * ★ 企查查模板适配（V2.1.3）：行结构对齐《企查查装饰行业高级搜索》导出列
- *   企业名称 / 法定代表人 / 成立日期 / 注册地址 / 注册地址邮编 / 有效手机号 / 更多电话。
+ * ★ 企查查模板适配（V2.2）：行结构对齐《企查查包装家具高级搜索》导出列
+ *   企业名称 / 法定代表人 / 成立日期 / 注册地址 / 所属行业 / 有效手机号 / 更多电话。
  *   导入源是外部导出文件，脏数据是常态，因此：
  *   - 本 schema 只做「长度与类型」兜底，**不再对手机号做整批正则校验**；
  *   - 业务判定（姓名非空 / 手机号可规范化）逐行在服务端执行，非法行记入
@@ -13,7 +14,7 @@
 
 import { z } from 'zod';
 
-/** 重复策略：skip = 跳过并返回 40903 计数；reject = 整批拒绝；overwrite = 本轮不支持。 */
+/** 兼容旧客户端的请求字段。V2.2 起一律按「法定代表人 + 企业名称」upsert，两个值均保留但不再改变行为。 */
 export const DUPLICATE_POLICY = {
   SKIP: 'SKIP',
   REJECT: 'REJECT',
@@ -69,6 +70,37 @@ export function normalizeImportPhone(raw: unknown): string | null {
   if (!hasSeparator && !hasCountryCode) return null;
   const candidates = digits.match(/1[3-9]\d{9}/g);
   return candidates === null || candidates.length === 0 ? null : candidates[0]!;
+}
+
+/**
+ * V2.2 多手机号提取：返回一格内全部合法手机号（去重、保序），用「;」拼接。
+ * 固话 / 短号直接忽略；一格无合法手机号返回 null。
+ *
+ * 例：`13501829955;15918721909` → `13501829955;15918721909`。
+ */
+export function normalizeImportPhones(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null;
+  const text = String(raw).trim();
+  if (text === '') return null;
+  const found: string[] = text.match(/1[3-9]\d{9}/g) ?? [];
+  const unique = found.filter((phone, index) => found.indexOf(phone) === index);
+  return unique.length === 0 ? null : unique.join(';');
+}
+
+/**
+ * V2.2 更多电话规范化：保留固话 / 手机 / 区号，按「;」统一分隔并去重。
+ * 与「有效手机号」不同，这里不做 11 位手机号过滤——企查查导出的固话同样要展示。
+ */
+export function normalizeImportMorePhones(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null;
+  const text = String(raw).trim();
+  if (PLACEHOLDER_VALUES.has(text)) return null;
+  const parts = text
+    .split(/[;；,，、\s]+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  const unique = parts.filter((part, index) => parts.indexOf(part) === index);
+  return unique.length === 0 ? null : unique.join(';');
 }
 
 /**
@@ -132,9 +164,11 @@ export const customerImportRowSchema = z.object({
   establishDate: z.string().max(64).optional(),
   /** 模板「注册地址」。 */
   registeredAddress: z.string().max(255).optional(),
-  /** 模板「注册地址邮编」；字符串存，保留前导 0。 */
+  /** V2.2 模板「所属行业」（取代原「注册地址邮编」）。 */
+  industry: z.string().max(64).optional(),
+  /** 保留字段：旧模板「注册地址邮编」仍可解析，但新模板不再提供。 */
   registeredZip: z.string().max(32).optional(),
-  /** 模板「更多电话」；「-」或多个号码原样保留。 */
+  /** 模板「更多电话」；多个号码用「;」分隔原样保留（含固话）。 */
   morePhones: z.string().max(255).optional(),
 });
 
@@ -159,9 +193,13 @@ export interface CustomerImportFailure {
 export interface CustomerImportResponse {
   readonly importJobId: string;
   readonly total: number;
+  /** 按「法定代表人 + 企业名称」未命中、新建的行数。 */
   readonly created: number;
-  /** 命中 uk_phone_hash 被跳过的行数（对应 ERROR_CODE.DUPLICATE_PHONE_IMPORT_SKIPPED = 40903）。 */
+  /** V2.2 按「法定代表人 + 企业名称」命中并全量覆盖导入字段的行数。 */
+  readonly updated: number;
+  /** 兼容旧客户端：V2.2 起恒为 0（不再按手机号跳过）。 */
   readonly duplicated: number;
   readonly failed: readonly CustomerImportFailure[];
+  /** 新建 + 更新的客户 ID（去重保序）。 */
   readonly customerIds: readonly number[];
 }

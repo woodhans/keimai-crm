@@ -33,4 +33,26 @@ class TrajectoryKeyTest {
         val keyB = trajectoryKey(0, row("CUSTOMER_READ_PLAIN_PHONE"))
         assertTrue(keyA != keyB)
     }
+
+    @Test
+    fun `多手机号按手机号1到3逐号展示`() {
+        val rows = labeledPhoneValues("手机号", listOf("138****2337", "139****2338", "135****9955"))
+        assertEquals(
+            listOf(
+                "手机号1" to "138****2337",
+                "手机号2" to "139****2338",
+                "手机号3" to "135****9955",
+            ),
+            rows,
+        )
+    }
+
+    @Test
+    fun `更多电话可含固话且空值显示占位`() {
+        assertEquals(
+            listOf("更多电话1" to "0734-8213379", "更多电话2" to "13501973755"),
+            labeledPhoneValues("更多电话", splitPhoneValues("0734-8213379;13501973755")),
+        )
+        assertEquals(listOf("更多电话1" to "—"), labeledPhoneValues("更多电话", emptyList()))
+    }
 }

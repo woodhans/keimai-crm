@@ -2,6 +2,24 @@
 
 import { IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 
+/** V2.2 管理员编辑电话（有效手机号可多号「;」分隔）。 */
+export class UpdatePhonesDto {
+  @IsString()
+  @MaxLength(255)
+  public phone!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  public morePhones?: string;
+}
+
+export interface UpdatePhonesResponse {
+  readonly customerId: number;
+  readonly phoneMask: string;
+  readonly morePhones: string | null;
+}
+
 export class CustomerListQuery {
   /**
    * CH-28：客户姓名模糊搜索。
@@ -22,6 +40,18 @@ export class CustomerListQuery {
   @IsString()
   @MaxLength(16)
   public status?: string;
+
+  /** V2.2 所属行业模糊筛选。 */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  public industry?: string;
+
+  /** V2.2 公司地址（注册地址）模糊筛选。 */
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  public registeredAddress?: string;
 
   /** CH-27：仅列已分配客户（owner_id IS NOT NULL），供任务页服务端分页。query 传 '1'。 */
   @IsOptional()
@@ -44,7 +74,14 @@ export interface CustomerListItem {
   readonly name: string;
   /** 企业名称（CH-28 分配弹窗只读展示）。 */
   readonly company: string | null;
+  /** 脱敏手机号串（多号「;」分隔，原样返回，兼容旧端）。 */
   readonly phoneMask: string;
+  /** V2.2 脱敏手机号数组（按「;」拆，供端侧展示「手机号1/2/3」）。 */
+  readonly phones: readonly string[];
+  /** V2.2 公司地址（= 注册地址）。 */
+  readonly registeredAddress: string | null;
+  /** V2.2 所属行业。 */
+  readonly industry: string | null;
   readonly ownerId: number | null;
   /** 归属业务员姓名（sys_user.name）；ownerId 为 NULL（公共池）时为 null。 */
   readonly ownerName: string | null;
@@ -60,8 +97,12 @@ export interface CustomerDetail extends CustomerListItem {
   readonly company: string | null;
   readonly title: string | null;
   readonly source: string | null;
-  /** 仅 ADMIN 明文查看时填充；其余角色恒 null。 */
+  /** 仅 ADMIN 明文查看时填充；其余角色恒 null。多号「;」分隔原样返回。 */
   readonly phonePlain: string | null;
+  /** V2.2 明文手机号数组（仅 ADMIN 非空；按「;」拆）。 */
+  readonly phonePlainList: readonly string[];
+  /** V2.2 更多电话数组（按「;」拆，含固话）。 */
+  readonly morePhoneList: readonly string[];
   /** 成立日期 `YYYY-MM-DD`；无法识别 / 未导入时为 null。 */
   readonly establishDate: string | null;
   readonly registeredAddress: string | null;

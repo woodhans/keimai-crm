@@ -35,12 +35,18 @@ interface ApiService {
         @Query("pageSize") pageSize: Int? = null,
         @Query("status") status: String? = null,
         @Query("poolStatus") poolStatus: String? = null,
+        @Query("keyword") keyword: String? = null,
+        @Query("registeredAddress") registeredAddress: String? = null,
+        @Query("industry") industry: String? = null,
     ): ApiEnvelope<CustomerPageDto>
 
     @GET("customers/pool")
     suspend fun pool(
         @Query("page") page: Int? = null,
         @Query("pageSize") pageSize: Int? = null,
+        @Query("keyword") keyword: String? = null,
+        @Query("registeredAddress") registeredAddress: String? = null,
+        @Query("industry") industry: String? = null,
     ): ApiEnvelope<CustomerPageDto>
 
     @GET("customers/{id}")

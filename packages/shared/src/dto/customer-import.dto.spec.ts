@@ -8,7 +8,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   normalizeImportDate,
+  normalizeImportMorePhones,
   normalizeImportPhone,
+  normalizeImportPhones,
   normalizeImportText,
 } from './customer-import.dto';
 
@@ -59,6 +61,37 @@ describe('normalizeImportPhone', () => {
 
   it('数字单元格可规范化', () => {
     expect(normalizeImportPhone(18173403798)).toBe('18173403798');
+  });
+});
+
+describe('normalizeImportPhones', () => {
+  it('提取全部合法手机号并按「;」去重保序', () => {
+    expect(normalizeImportPhones('13501829955;15918721909')).toBe('13501829955;15918721909');
+    expect(normalizeImportPhones('13501829955、15918721909、13501829955')).toBe(
+      '13501829955;15918721909',
+    );
+  });
+
+  it('忽略固话与短号，无合法手机号返回 null', () => {
+    expect(normalizeImportPhones('0734-8213379;13501973755')).toBe('13501973755');
+    expect(normalizeImportPhones('0734-8213379')).toBeNull();
+    expect(normalizeImportPhones('-')).toBeNull();
+  });
+});
+
+describe('normalizeImportMorePhones', () => {
+  it('保留固话与手机，统一分号分隔并去重', () => {
+    expect(normalizeImportMorePhones('0734-8213379;13501973755')).toBe(
+      '0734-8213379;13501973755',
+    );
+    expect(normalizeImportMorePhones('0734-8213379、13501973755、0734-8213379')).toBe(
+      '0734-8213379;13501973755',
+    );
+  });
+
+  it('占位值与空串返回 null', () => {
+    expect(normalizeImportMorePhones('-')).toBeNull();
+    expect(normalizeImportMorePhones('   ')).toBeNull();
   });
 });
 
