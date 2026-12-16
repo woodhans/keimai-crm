@@ -16,10 +16,10 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [...manualChapters].sort(
 );
 
 /** 内容版本与更新日期（页脚展示用）。 */
-export const GUIDE_CONTENT_VERSION = '2.0.0';
+export const GUIDE_CONTENT_VERSION = '2.1.0';
 
 export const GUIDE_DOCUMENT: GuideDocument = {
   contentVersion: GUIDE_CONTENT_VERSION,
-  updatedAt: '2026-12-11',
+  updatedAt: '2026-12-16',
   chapters: GUIDE_CHAPTERS,
 };
