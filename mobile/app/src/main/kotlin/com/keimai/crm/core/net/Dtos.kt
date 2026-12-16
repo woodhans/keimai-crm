@@ -244,6 +244,48 @@ data class CallSessionDto(
     val deviceId: String? = null,
 )
 
+// ---------------------------------------------------------------- 标签 / 跟进
+
+/** 标签字典。valueType=NONE 为普通标签；TEXT+valueRequired=1 时打标必须填 value。 */
+@Serializable
+data class TagDictionaryItem(
+    val id: Long,
+    val tagName: String,
+    val category: String? = null,
+    val valueType: String = "NONE",
+    val valueRequired: Int = 0,
+    val enabled: Int = 1,
+    val useCount: Int = 0,
+)
+
+/** 有效沟通登记：一通通话仅一条跟进，重复提交后端返回 40916。 */
+@Serializable
+data class FollowUpCreateRequest(
+    val customerId: Long,
+    val callSessionId: Long,
+    val summary: String,
+    val intention: String,
+    val tags: List<FollowUpTagInput>,
+)
+
+@Serializable
+data class FollowUpTagInput(
+    val tagId: Long,
+    val value: String? = null,
+)
+
+@Serializable
+data class FollowUpItem(
+    val id: Long,
+    val customerId: Long,
+    val callSessionId: Long,
+    val salesId: Long,
+    val summary: String,
+    val intention: String,
+    val bizTagCount: Int,
+    val createdAt: String,
+)
+
 // ---------------------------------------------------------------- 绩效 / 阈值
 
 /** GET /performance/my；decimal 列在 JSON 里是字符串。 */

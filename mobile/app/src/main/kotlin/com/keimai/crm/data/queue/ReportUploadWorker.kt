@@ -7,6 +7,8 @@ import androidx.work.WorkerParameters
 import com.keimai.crm.core.net.ApiResult
 import com.keimai.crm.core.net.ErrorCodes
 import com.keimai.crm.data.repo.CallRepository
+import com.keimai.crm.feature.followup.FollowUpPrompt
+import com.keimai.crm.feature.followup.FollowUpPromptBus
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
@@ -25,6 +27,7 @@ class ReportUploadWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val queue: ReportQueue,
     private val calls: CallRepository,
+    private val followUpPrompt: FollowUpPromptBus,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -34,7 +37,19 @@ class ReportUploadWorker @AssistedInject constructor(
         var needRetry = false
         for (row in pending) {
             when (val result = calls.report(row.toRequest())) {
-                is ApiResult.Success -> queue.remove(row.dedupKey)
+                is ApiResult.Success -> {
+                    // 有效通话（判定在服务端）入账后提示登记；重复上报也只弹一次。
+                    if (result.data.isValid && row.customerId !== null) {
+                        followUpPrompt.emit(
+                            FollowUpPrompt(
+                                callSessionId = result.data.callSessionId,
+                                customerId = row.customerId,
+                                dialAt = row.dialAt,
+                            ),
+                        )
+                    }
+                    queue.remove(row.dedupKey)
+                }
 
                 is ApiResult.BizError -> {
                     if (ErrorCodes.isPermanent(result.code)) {

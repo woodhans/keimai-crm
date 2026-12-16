@@ -89,6 +89,20 @@ interface ApiService {
         @Query("limit") limit: Int? = null,
     ): ApiEnvelope<List<CallSessionDto>>
 
+    // ---------------------------------------------------------------- 标签 / 跟进
+
+    /** 不带 page/pageSize → 后端返回裸数组（兼容式分页）。 */
+    @GET("tags/dictionary")
+    suspend fun tagDictionary(): ApiEnvelope<List<TagDictionaryItem>>
+
+    @POST("follow-ups")
+    suspend fun createFollowUp(@Body body: FollowUpCreateRequest): ApiEnvelope<FollowUpItem>
+
+    @GET("follow-ups")
+    suspend fun followUps(
+        @Query("customerId") customerId: Long? = null,
+    ): ApiEnvelope<List<FollowUpItem>>
+
     // ---------------------------------------------------------------- 绩效 / 阈值
 
     @GET("performance/my")

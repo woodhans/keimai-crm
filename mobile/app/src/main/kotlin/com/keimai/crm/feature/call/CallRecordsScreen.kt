@@ -39,6 +39,8 @@ import com.keimai.crm.core.net.CallSessionDto
 import com.keimai.crm.core.net.ErrorCodes
 import com.keimai.crm.core.net.TokenStore
 import com.keimai.crm.core.net.clearIfUnauthorized
+import com.keimai.crm.feature.followup.FollowUpPrompt
+import com.keimai.crm.feature.followup.FollowUpPromptBus
 import com.keimai.crm.core.time.TimeUtil
 import com.keimai.crm.data.repo.CallRepository
 import com.keimai.crm.ui.common.Dict
@@ -62,6 +64,7 @@ class CallRecordsViewModel @Inject constructor(
     private val repo: CallRepository,
     private val store: TokenStore,
     private val coordinator: CallCoordinator,
+    private val followUpBus: FollowUpPromptBus,
 ) : ViewModel() {
 
     data class UiState(
@@ -154,6 +157,21 @@ class CallRecordsViewModel @Inject constructor(
         }
     }
 
+    /** 手动补登记：从通话记录发起，复用上报成功后的同一弹屏链路。 */
+    fun register(row: CallSessionDto) {
+        if (row.customerId === null) {
+            _state.update { it.copy(notice = "未关联客户的通话不能登记跟进") }
+            return
+        }
+        followUpBus.emit(
+            FollowUpPrompt(
+                callSessionId = row.id,
+                customerId = row.customerId,
+                dialAt = row.dialAt,
+            ),
+        )
+    }
+
     fun clearNotice() = _state.update { it.copy(notice = null) }
 }
 
@@ -200,6 +218,7 @@ fun CallRecordsScreen(
                         row = row,
                         onSaveNote = { id, note -> viewModel.saveNote(id, note) },
                         onRedial = { viewModel.redial(row) },
+                        onRegister = { viewModel.register(row) },
                     )
                 }
             }
@@ -214,6 +233,7 @@ private fun CallRow(
     row: CallSessionDto,
     onSaveNote: (Long, String) -> Unit,
     onRedial: () -> Unit,
+    onRegister: () -> Unit,
 ) {
     var noteText by remember(row.id, row.note) { mutableStateOf(row.note.orEmpty()) }
     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -289,6 +309,8 @@ private fun CallRow(
                 Button(onClick = onRedial) { Text("继续拨打") }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(onClick = { onSaveNote(row.id, noteText) }) { Text("保存备注") }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(onClick = onRegister) { Text("登记跟进") }
             }
         }
     }

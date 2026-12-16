@@ -25,6 +25,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,6 +49,9 @@ import com.keimai.crm.feature.call.CallRecordsScreen
 import com.keimai.crm.feature.call.CallUiState
 import com.keimai.crm.feature.customers.CustomerDetailScreen
 import com.keimai.crm.feature.customers.CustomersScreen
+import com.keimai.crm.feature.followup.FollowUpPrompt
+import com.keimai.crm.feature.followup.FollowUpPromptBus
+import com.keimai.crm.feature.followup.FollowUpRegistrationScreen
 import com.keimai.crm.feature.me.MeScreen
 import com.keimai.crm.ui.theme.DangerRed
 import com.keimai.crm.ui.theme.OkGreen
@@ -63,8 +67,15 @@ fun KeiMaiRoot(app: AppViewModel = hiltViewModel()) {
     val callState by app.callState.collectAsState()
     val pending by app.pendingCount.collectAsState()
     val message by app.message.collectAsState()
+    var followUpPrompt by remember { mutableStateOf<FollowUpPrompt?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        app.followUpPrompts.collect { prompt ->
+            if (session !== null) followUpPrompt = prompt
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -98,6 +109,21 @@ fun KeiMaiRoot(app: AppViewModel = hiltViewModel()) {
                 }
             }
         }
+    }
+
+    followUpPrompt?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = { followUpPrompt = null },
+            title = null,
+            text = {
+                FollowUpRegistrationScreen(
+                    prompt = prompt,
+                    onClose = { followUpPrompt = null },
+                )
+            },
+            confirmButton = {},
+            dismissButton = {},
+        )
     }
 }
 

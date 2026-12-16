@@ -9,7 +9,9 @@ import com.keimai.crm.core.net.TokenStore
 import com.keimai.crm.data.repo.AuthRepository
 import com.keimai.crm.feature.call.CallCoordinator
 import com.keimai.crm.feature.call.CallUiState
+import com.keimai.crm.feature.followup.FollowUpPromptBus
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +30,12 @@ class AppViewModel @Inject constructor(
     private val store: TokenStore,
     private val auth: AuthRepository,
     private val coordinator: CallCoordinator,
+    followUpBus: FollowUpPromptBus,
 ) : ViewModel() {
+
+    /** 有效通话上报成功后由 Worker 发出，UI 弹「有效沟通登记」。 */
+    val followUpPrompts: SharedFlow<com.keimai.crm.feature.followup.FollowUpPrompt> =
+        followUpBus.prompts
 
     val session: StateFlow<Session?> = store.session
 
