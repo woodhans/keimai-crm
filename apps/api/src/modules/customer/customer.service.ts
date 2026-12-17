@@ -17,6 +17,7 @@ import {
   normalizeImportPhones,
   normalizeImportText,
   normalizePageQuery,
+  canReadPlainPhoneForCustomer,
   type Paginated,
   type CustomerImportRequest,
   type CustomerImportResponse,
@@ -27,10 +28,7 @@ import {
   type Role,
 } from '@keimai/shared';
 import { BizException } from '../../common/filters/biz.exception';
-import {
-  canReadPlainPhone,
-  type ScopeClause,
-} from '../../common/interceptors/data-scope.interceptor';
+import { type ScopeClause } from '../../common/interceptors/data-scope.interceptor';
 import { AesGcmService } from '../../common/crypto/aes-gcm.service';
 import { HmacBlindIndexService } from '../../common/crypto/hmac-blind-index.service';
 import { EventBusService } from '../../common/events/event-bus.service';
@@ -108,12 +106,15 @@ export class CustomerService {
     return { items, total, page, pageSize };
   }
 
-  /** 明细：明文手机号仅 ADMIN，且**无论是否返回明文都记 sys_operation_log**。 */
+  /**
+   * 明细：明文手机号按**归属**下发（ADMIN 全量；SALES/SUPERVISOR 仅自己名下与公共池），
+   * 且**无论是否返回明文都记 sys_operation_log**。他人名下客户仍可见脱敏资料，仅明文不下发。
+   */
   public async detail(id: number, role: Role, userId: number): Promise<CustomerDetail> {
     const row = await this.customers.findOne({ where: { id } });
     if (row === null) throw new BizException(ERROR_CODE.NOT_FOUND);
 
-    const plainAllowed = canReadPlainPhone(role);
+    const plainAllowed = canReadPlainPhoneForCustomer(role, row.ownerId, userId);
     await this.audit(userId, 'CUSTOMER_READ_PLAIN_PHONE', id, {
       customerId: id,
       requestedPlain: true,

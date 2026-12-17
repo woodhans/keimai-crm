@@ -22,7 +22,7 @@ export class CustomerEntity {
   @Column({ type: 'varchar', length: 64 })
   name!: string;
 
-  /** AES-256-GCM 密文，永不出现在列表/详情（除非 ADMIN 明文查看并留痕）。 */
+  /** AES-256-GCM 密文，永不出现在列表；详情仅按归属判定解密下发（ADMIN 全量 / 销售·主管仅自己名下与公共池）并留痕。 */
   @Column({ type: 'varbinary', length: 256, name: 'phone_enc' })
   phoneEnc!: Buffer;
 

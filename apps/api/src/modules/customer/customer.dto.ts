@@ -97,9 +97,9 @@ export interface CustomerDetail extends CustomerListItem {
   readonly company: string | null;
   readonly title: string | null;
   readonly source: string | null;
-  /** 仅 ADMIN 明文查看时填充；其余角色恒 null。多号「;」分隔原样返回。 */
+  /** 明文手机号：ADMIN 全量；销售/主管仅自己名下与公共池客户非空，他人名下恒 null。多号「;」分隔原样返回。 */
   readonly phonePlain: string | null;
-  /** V2.2 明文手机号数组（仅 ADMIN 非空；按「;」拆）。 */
+  /** 明文手机号数组（按上条归属规则非空；按「;」拆）。 */
   readonly phonePlainList: readonly string[];
   /** V2.2 更多电话数组（按「;」拆，含固话）。 */
   readonly morePhoneList: readonly string[];

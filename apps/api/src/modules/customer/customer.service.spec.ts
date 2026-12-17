@@ -64,8 +64,8 @@ function makeService(overrides: {
   return { service, logs, whereClauses, setCalls, updateCalls };
 }
 
-describe('明文手机号仅 ADMIN 且必记日志', () => {
-  const row: Row = {
+describe('明文手机号按归属下发且必记日志', () => {
+  const baseRow: Row = {
     id: 1,
     name: '张三',
     phoneEnc: Buffer.from('cipher'),
@@ -81,9 +81,10 @@ describe('明文手机号仅 ADMIN 且必记日志', () => {
     title: null,
     source: null,
   };
+  const rowOf = (ownerId: number | null): Row => ({ ...baseRow, ownerId });
 
-  it('ADMIN 拿到明文且写一条审计', async () => {
-    const { service, logs } = makeService({ findOne: () => Promise.resolve(row) });
+  it('ADMIN 看任意客户都拿到明文且写一条审计', async () => {
+    const { service, logs } = makeService({ findOne: () => Promise.resolve(rowOf(999)) });
     const detail = await service.detail(1, ROLE.ADMIN, 9);
     expect(detail.phonePlain).toBe('13812342337');
     expect(logs.save).toHaveBeenCalledTimes(1);
@@ -93,17 +94,39 @@ describe('明文手机号仅 ADMIN 且必记日志', () => {
     });
   });
 
-  it('SALES 明文为 null，但仍写审计（拒绝也留痕）', async () => {
-    const { service, logs } = makeService({ findOne: () => Promise.resolve(row) });
+  it('SALES 看公共池客户（ownerId=null）拿到明文', async () => {
+    const { service, logs } = makeService({ findOne: () => Promise.resolve(rowOf(null)) });
     const detail = await service.detail(1, ROLE.SALES, 9);
-    expect(detail.phonePlain).toBeNull();
+    expect(detail.phonePlain).toBe('13812342337');
     expect(logs.save).toHaveBeenCalledTimes(1);
   });
 
-  it('SUPERVISOR 不穿透明文', async () => {
-    const { service } = makeService({ findOne: () => Promise.resolve(row) });
+  it('SALES 看自己名下客户（ownerId=我）拿到明文', async () => {
+    const { service } = makeService({ findOne: () => Promise.resolve(rowOf(9)) });
+    const detail = await service.detail(1, ROLE.SALES, 9);
+    expect(detail.phonePlain).toBe('13812342337');
+  });
+
+  it('SALES 看他人名下客户：明文为 null 但资料可见，仍写审计', async () => {
+    const { service, logs } = makeService({ findOne: () => Promise.resolve(rowOf(88)) });
+    const detail = await service.detail(1, ROLE.SALES, 9);
+    expect(detail.phonePlain).toBeNull();
+    expect(detail.phonePlainList).toEqual([]);
+    expect(detail.name).toBe('张三'); // 脱敏资料仍可见
+    expect(detail.phoneMask).toBe('138****2337');
+    expect(logs.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('SUPERVISOR 看他人名下客户不穿透明文', async () => {
+    const { service } = makeService({ findOne: () => Promise.resolve(rowOf(88)) });
     const detail = await service.detail(1, ROLE.SUPERVISOR, 9);
     expect(detail.phonePlain).toBeNull();
+  });
+
+  it('SUPERVISOR 看公共池客户拿到明文', async () => {
+    const { service } = makeService({ findOne: () => Promise.resolve(rowOf(null)) });
+    const detail = await service.detail(1, ROLE.SUPERVISOR, 9);
+    expect(detail.phonePlain).toBe('13812342337');
   });
 });
 

@@ -1,11 +1,12 @@
 /**
  * 客户详情抽屉：客户资料页与公共池页共用同一实现，保证两处详情完全一致。
- * 明文手机号按 shared 角色超集仅 ADMIN 可见；其余字段两角色展示相同。
+ * 明文手机号按 shared 的 canReadPlainPhoneForCustomer 归属判定：ADMIN 全量，
+ * SALES/SUPERVISOR 仅自己名下与公共池可见；「编辑手机号」仍仅 ADMIN（后端 @RequireRoles(ADMIN)）。
  */
 
 import { Button, Descriptions, Drawer, Input, Modal, Space, Tabs, Tag, Typography, message } from 'antd';
 import { useState, type ReactElement } from 'react';
-import { ROLE, roleAllows } from '@keimai/shared';
+import { ROLE, roleAllows, canReadPlainPhoneForCustomer } from '@keimai/shared';
 import { updateCustomerPhones, type CustomerDetail } from '../api/customer';
 import { BizError } from '../api/client';
 import { useAuthStore } from '../stores/auth';
@@ -75,8 +76,15 @@ export function CustomerDetailDrawer({
   onChanged,
 }: CustomerDetailDrawerProps): ReactElement {
   const role = useAuthStore((state) => state.role);
-  /** 明文手机号：按 shared 角色超集仅 ADMIN 可见。 */
-  const canPlain: boolean = role !== null && roleAllows(role, ROLE.ADMIN);
+  const userId = useAuthStore((state) => state.user?.id ?? null);
+  /** 明文手机号：ADMIN 全量；销售/主管仅自己名下与公共池。与后端 detail 同口径（单一来源）。 */
+  const canPlain: boolean =
+    role !== null &&
+    userId !== null &&
+    detail !== null &&
+    canReadPlainPhoneForCustomer(role, detail.ownerId, userId);
+  /** 编辑手机号是写操作，接口 @RequireRoles(ADMIN)，与明文可见性解耦。 */
+  const canEditPhone: boolean = role !== null && roleAllows(role, ROLE.ADMIN);
   const [editing, setEditing] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [phoneDraft, setPhoneDraft] = useState<string>('');
@@ -141,7 +149,7 @@ export function CustomerDetailDrawer({
       width={560}
       onClose={onClose}
       extra={
-        canPlain &&
+        canEditPhone &&
         detail !== null && (
           <Button size="small" onClick={startEdit}>
             编辑手机号
