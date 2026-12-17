@@ -55,6 +55,17 @@ describe('DataScope 三角色矩阵', () => {
     expect(sql).not.toBe('1 = 1');
   });
 
+  /**
+   * 回归：主管可在 APP 抢领客户，客户 owner_id 落主管本人名下。
+   * 若 SUPERVISED 只取下属，会导致主管抢领的客户在「我的客户」里永远看不到。
+   */
+  it('SUPERVISOR 范围含本人名下（owner_id = :me）', () => {
+    const sql = dataScopeFor(ROLE.SUPERVISOR, 7).sql;
+    expect(sql).toContain('owner_id = :me');
+    // OR 必须被括号包裹，避免与 scoped() 拼出的其它 AND 条件发生优先级串扰
+    expect(sql.startsWith('(') && sql.endsWith(')')).toBe(true);
+  });
+
   it('ADMIN 全量且 ownerId 为 null', () => {
     const clause = dataScopeFor(ROLE.ADMIN, 7);
     expect(clause.sql).toBe('1 = 1');

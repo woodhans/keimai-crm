@@ -34,10 +34,14 @@ export function dataScopeFor(role: Role, userId: number): ScopeClause {
     return { scope, ownerId: userId, sql: 'owner_id = :me' };
   }
   if (scope === DATA_SCOPE.SUPERVISED) {
+    // 主管可见范围 = 本人名下 + 所辖下属名下。
+    // 必须含本人：主管可在 APP 抢领客户（owner_id 落在自己名下），若只取下属会导致
+    // 主管抢领的客户在「我的客户」里永远看不到（线上实测缺陷）。括号保证 OR 优先级，
+    // scoped() 会把两处 owner_id 都替换成别名限定（c.owner_id），:me 仍绑定 userId。
     return {
       scope,
       ownerId: userId,
-      sql: 'owner_id IN (SELECT id FROM sys_user WHERE supervisor_id = :me)',
+      sql: '(owner_id = :me OR owner_id IN (SELECT id FROM sys_user WHERE supervisor_id = :me))',
     };
   }
   return { scope, ownerId: null, sql: '1 = 1' };
