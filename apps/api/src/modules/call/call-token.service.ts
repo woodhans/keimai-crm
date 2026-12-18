@@ -96,11 +96,23 @@ export class CallTokenService {
     } else if (input.phone?.trim() !== undefined && input.phone.trim() !== '') {
       const requested = input.phone.trim();
       const normalize = (value: string): string => value.replace(/[\s-]/g, '');
-      const matched = [...groups.mobile, ...groups.more].find(
+      const allCandidates = [...groups.mobile, ...groups.more];
+      const matched = allCandidates.find(
         (candidate) => candidate === requested || normalize(candidate) === normalize(requested),
       );
-      if (matched === undefined) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
-      phone = matched;
+      if (matched !== undefined) {
+        phone = matched;
+      } else if (requested.includes('*')) {
+        // 兼容旧版 APP（build7 及以前）把脱敏串当真实号码回传：
+        // 按 AesGcmService.mask 的口径（前3后4 + 星号）反查真实号码，避免误判 42201。
+        const maskedMatch = allCandidates.find(
+          (candidate) => AesGcmService.mask(candidate) === requested,
+        );
+        if (maskedMatch === undefined) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+        phone = maskedMatch;
+      } else {
+        throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+      }
     }
     const phoneHash = this.blind.blindIndex(phone);
     await this.audit(user.id, 'CALL_TOKEN_ISSUE_PLAIN_PHONE', input.customerId, {

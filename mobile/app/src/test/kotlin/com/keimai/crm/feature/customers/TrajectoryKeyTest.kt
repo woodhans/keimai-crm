@@ -58,9 +58,9 @@ class TrajectoryKeyTest {
     }
 
     @Test
-    fun `呼叫按钮文案对手机号与固话都脱敏`() {
-        assertEquals("138****1234", dialButtonLabel("13812341234"))
-        assertEquals("010****8888", dialButtonLabel("010-88888888"))
+    fun `呼叫按钮文案显示完整号码`() {
+        assertEquals("13812341234", dialButtonLabel("13812341234"))
+        assertEquals("010-88888888", dialButtonLabel("010-88888888"))
     }
 
     @Test
@@ -78,6 +78,6 @@ class TrajectoryKeyTest {
         assertEquals(null, options[0].phone)
         assertEquals("010-88888888", options[2].phone)
         assertEquals(null, options[2].phoneIndex)
-        assertEquals("呼叫客户010****8888", "呼叫客户${options[2].display}")
+        assertEquals("呼叫客户 010-88888888", "呼叫客户 ${options[2].display}")
     }
 }

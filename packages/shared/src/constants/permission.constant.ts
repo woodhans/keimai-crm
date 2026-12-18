@@ -112,23 +112,21 @@ export function permissionAllows(actor: Role, permission: Permission): boolean {
 }
 
 /**
- * 客户明细级「明文手机号」可见性（归属感知）。
+ * 客户明细级「明文手机号」可见性。
  *
- * 背景：CUSTOMER_READ_PLAIN_PHONE 权限点的最小角色仍是 ADMIN（拨号/导出等写场景不变）；
- * 但后台「查看客户详情」允许销售对**自己名下**与**公共池**客户直接看明文（不用脱敏），
- * 以便联系客户。为避免销售遍历客户 ID 拿到他人名下明文（越权），必须叠加归属判定：
+ * 产品口径（2026-12-18 用户裁决）：只要能打开客户详情，就显示完整手机号——
+ * 因为拨号按钮也要求显示完整号码，且呼叫本就是该系统的核心动作。
+ * 故所有已登录角色（ADMIN / SUPERVISOR / SALES）在客户详情均下发明文。
  *
- * - ADMIN：全量可见；
- * - SALES / SUPERVISOR：仅公共池（ownerId=null）或自己名下（ownerId=当前用户）可见；
- *   他人名下客户仅可见脱敏资料，明文不下发。
- *
- * ★ 与拨号归属边界（call-token.service）同口径；调用方仍需自行写审计日志。
+ * ★ 注意：CUSTOMER_READ_PLAIN_PHONE 权限点的最小角色仍是 ADMIN（拨号/导出等**写场景**
+ *   的授权口径不变），本函数只用于「客户详情读」场景，勿混用。
+ * ★ 每次读取无论是否明文都由调用方写 sys_operation_log，保留审计追溯。
+ * ★ 保留 ownerId / currentUserId 参数（签名兼容），当前口径不依赖归属。
  */
 export function canReadPlainPhoneForCustomer(
-  role: Role,
-  ownerId: number | null,
-  currentUserId: number,
+  _role: Role,
+  _ownerId: number | null,
+  _currentUserId: number,
 ): boolean {
-  if (permissionAllows(role, PERMISSION.CUSTOMER_READ_PLAIN_PHONE)) return true;
-  return ownerId === null || ownerId === currentUserId;
+  return true;
 }

@@ -78,6 +78,24 @@ describe('V2.3 多号码拨号', () => {
     ).rejects.toThrow(BizException);
     expect(tokens.save).not.toHaveBeenCalled();
   });
+
+  it('旧包回传脱敏串 → 按掩码匹配真实号码，不报 42201', async () => {
+    const { service, blind } = makeTokenService();
+    const issued = await service.issue(
+      { ...baseInput, phone: '138****0001' },
+      actor(11, ROLE.SALES),
+    );
+    expect(issued.phone).toBe('13800000001');
+    expect(blind.blindIndex).toHaveBeenCalledWith('13800000001');
+  });
+
+  it('脱敏串但掩码不匹配本客户任何号码 → 42201', async () => {
+    const { service, tokens } = makeTokenService();
+    await expect(
+      service.issue({ ...baseInput, phone: '999****8888' }, actor(11, ROLE.SALES)),
+    ).rejects.toThrow(BizException);
+    expect(tokens.save).not.toHaveBeenCalled();
+  });
 });
 
 describe('V2.3 通话备注与续拨目标', () => {

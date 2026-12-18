@@ -90,14 +90,8 @@ internal data class DialOption(
     val phoneIndex: Int? = null,
 )
 
-internal fun dialButtonLabel(phone: String): String {
-    val normalized = phone.replace(Regex("[\\s()-]"), "")
-    return if (normalized.length >= 7) {
-        "${normalized.take(3)}****${normalized.takeLast(4)}"
-    } else {
-        normalized
-    }
-}
+/** 呼叫按钮显示完整号码（2026-12-18 产品口径：拨号按钮上显示完整手机号）。 */
+internal fun dialButtonLabel(phone: String): String = phone.trim()
 
 internal fun dialOptions(detail: CustomerDetailDto): List<DialOption> {
     val mobile = detail.phonePlainList
@@ -243,7 +237,7 @@ fun CustomerDetailScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("呼叫客户")
+                                    Text("呼叫客户 ${only.display}")
                                 }
                             } else {
                                 options.forEach { option ->
@@ -264,7 +258,7 @@ fun CustomerDetailScreen(
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text("呼叫客户${option.display}")
+                                        Text("呼叫客户 ${option.display}")
                                     }
                                 }
                             }
