@@ -1,7 +1,7 @@
 /**
  * 客户详情抽屉：客户资料页与公共池页共用同一实现，保证两处详情完全一致。
- * 明文手机号按 shared 的 canReadPlainPhoneForCustomer 归属判定：ADMIN 全量，
- * SALES/SUPERVISOR 仅自己名下与公共池可见；「编辑手机号」仍仅 ADMIN（后端 @RequireRoles(ADMIN)）。
+ * 明文手机号按 shared 的 canReadPlainPhoneForCustomer 判定（CH-45 起所有已登录角色可见），
+ * 「编辑手机号」仍仅 ADMIN（后端 @RequireRoles(ADMIN)）。
  */
 
 import { Button, Descriptions, Drawer, Input, Modal, Space, Tabs, Tag, Typography, message } from 'antd';
@@ -77,7 +77,7 @@ export function CustomerDetailDrawer({
 }: CustomerDetailDrawerProps): ReactElement {
   const role = useAuthStore((state) => state.role);
   const userId = useAuthStore((state) => state.user?.id ?? null);
-  /** 明文手机号：ADMIN 全量；销售/主管仅自己名下与公共池。与后端 detail 同口径（单一来源）。 */
+  /** 明文手机号：与后端 detail 共用 canReadPlainPhoneForCustomer 单一来源（CH-45 起全角色可见）。 */
   const canPlain: boolean =
     role !== null &&
     userId !== null &&

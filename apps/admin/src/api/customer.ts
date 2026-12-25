@@ -23,6 +23,10 @@ export interface CustomerListItem {
   readonly phoneMask: string;
   /** V2.2 脱敏手机号数组（列表/详情按「;」拆）。 */
   readonly phones: readonly string[];
+  /** CH-48：GET /customers 列表下发明文手机号，供客户资料页表格直显。 */
+  readonly phonePlain?: string | null;
+  /** CH-48：列表明文手机号数组（按「;」拆）。 */
+  readonly phonePlainList?: readonly string[];
   /** V2.2 公司地址（= 注册地址）。 */
   readonly registeredAddress: string | null;
   /** V2.2 所属行业。 */

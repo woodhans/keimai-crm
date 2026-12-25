@@ -219,19 +219,31 @@ export function CustomersPage(): ReactElement {
     { title: 'ID', dataIndex: 'id', key: 'id', width: 80 },
     { title: '客户姓名', dataIndex: 'name', key: 'name' },
     {
-      title: '手机号（脱敏）',
+      title: '手机号',
       dataIndex: 'phoneMask',
       key: 'phoneMask',
-      render: (_value: string, row: CustomerListItem) =>
-        row.phones.length > 0 ? (
+      render: (_value: string, row: CustomerListItem) => {
+        const plainList = row.phonePlainList ?? [];
+        const fallback = row.phones.length > 0 ? row.phones : [row.phoneMask];
+        const list = plainList.length > 0 ? plainList : fallback;
+        return (
           <Space direction="vertical" size={0}>
-            {row.phones.map((phone, index) => (
-              <Text key={`${phone}-${index}`}>手机号{index + 1}：{phone}</Text>
+            {list.map((phone, index) => (
+              <Text key={`${phone}-${index}`}>
+                {list.length > 1 ? `手机号${index + 1}：` : ''}
+                {phone}
+              </Text>
             ))}
           </Space>
-        ) : (
-          <Text>{row.phoneMask}</Text>
-        ),
+        );
+      },
+    },
+    {
+      title: '公司名称',
+      dataIndex: 'company',
+      key: 'company',
+      width: 220,
+      render: (value: string | null) => <Text>{value ?? '—'}</Text>,
     },
     { title: '所属行业', dataIndex: 'industry', key: 'industry', width: 140 },
     {
@@ -336,7 +348,7 @@ export function CustomersPage(): ReactElement {
         <Paragraph type="secondary">
           导入模板为企查查高级搜索导出格式（企业名称 / 法定代表人 / 成立日期 / 注册地址 /
           所属行业 / 有效手机号 / 更多电话）。再次导入按「法定代表人 + 企业名称」更新已有客户。
-          多手机号按「;」展示为手机号1/2/3，明文与修改仅 ADMIN 可用。刷新由 WS 事件驱动。
+          多手机号按「;」展示为手机号1/2/3，列表与详情均显示完整号码，修改仅 ADMIN 可用。刷新由 WS 事件驱动。
         </Paragraph>
         <Space style={{ marginBottom: 12 }} wrap>
           <Input

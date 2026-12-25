@@ -58,12 +58,13 @@ export class CustomerService {
   ) {}
 
   /**
-   * 列表按 DataScope 过滤；永不返回明文手机号。
+   * 列表按 DataScope 过滤；CH-48 起带登录态时下发明文手机号（仅限数据范围内客户）并写批量审计。
    * CH-27：带 page/pageSize 时返回 Paginated（含 total），不带时保持数组兼容老调用。
    */
   public async list(
     scope: ScopeClause,
     query: CustomerListQuery,
+    actor?: { id: number; role: Role },
   ): Promise<readonly CustomerListItem[] | Paginated<CustomerListItem>> {
     const { page, pageSize } = normalizePageQuery(query);
     const qb = this.scoped(scope).select([
@@ -71,6 +72,7 @@ export class CustomerService {
       'c.name',
       'c.company',
       'c.phoneMask',
+      'c.phoneEnc',
       'c.registeredAddress',
       'c.industry',
       'c.ownerId',
@@ -101,7 +103,26 @@ export class CustomerService {
     qb.orderBy('c.id', 'DESC').take(pageSize).skip((page - 1) * pageSize);
     const [rows, total] = await qb.getManyAndCount();
     const names = await this.ownerNameMap(rows);
-    const items = rows.map((row) => this.toListItem(row, names));
+    const items = rows.map((row) => {
+      const item = this.toListItem(row, names);
+      if (actor === undefined) return item;
+      // 与 detail 共用同一明文判定函数，且只下发 DataScope 已过滤出的客户。
+      const plainAllowed = canReadPlainPhoneForCustomer(actor.role, row.ownerId, actor.id);
+      const phonePlain = plainAllowed ? this.aes.decrypt(row.phoneEnc.toString('utf8')) : null;
+      return {
+        ...item,
+        phonePlain,
+        phonePlainList: CustomerService.splitPhones(phonePlain),
+      };
+    });
+    if (actor !== undefined && rows.length > 0) {
+      await this.audit(actor.id, 'CUSTOMER_LIST_PLAIN_PHONE', null, {
+        count: rows.length,
+        page,
+        pageSize,
+        scope: scope.scope,
+      });
+    }
     if (query.page === undefined && query.pageSize === undefined) return items;
     return { items, total, page, pageSize };
   }

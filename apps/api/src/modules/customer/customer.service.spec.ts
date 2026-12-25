@@ -12,6 +12,7 @@ function makeService(overrides: {
   create?: (value: Row) => Row;
   buildExecute?: () => Promise<{ affected?: number }>;
   whereClauses?: string[];
+  listRows?: Row[];
 }): {
   service: CustomerService;
   logs: { save: ReturnType<typeof vi.fn> };
@@ -24,6 +25,14 @@ function makeService(overrides: {
   const updateCalls: Array<{ id: number; value: Row }> = [];
   const logs = { save: vi.fn().mockResolvedValue({}) };
   const qb = {
+    select: vi.fn().mockReturnThis(),
+    take: vi.fn().mockReturnThis(),
+    skip: vi.fn().mockReturnThis(),
+    orderBy: vi.fn().mockReturnThis(),
+    getManyAndCount: vi.fn().mockResolvedValue([
+      overrides.listRows ?? [],
+      (overrides.listRows ?? []).length,
+    ]),
     update: vi.fn().mockReturnThis(),
     set: vi.fn((value: unknown) => {
       setCalls.push(value);
@@ -354,5 +363,52 @@ describe('CH-28 回收必须把状态重置为 PENDING', () => {
     const result = await service.trajectory(7);
     expect(result).toHaveLength(1);
     expect(result[0]?.at).toBe('');
+  });
+});
+
+describe('CH-48 客户资料列表明文手机号', () => {
+  const listRow: Row = {
+    id: 9647,
+    name: '张富',
+    company: '祁东县行间汽车店',
+    phoneEnc: Buffer.from('cipher'),
+    phoneMask: '151****7047',
+    registeredAddress: '湖南省衡阳市',
+    industry: '汽车服务',
+    ownerId: null,
+    poolStatus: 'PENDING',
+    status: 'PENDING',
+    version: 0,
+  };
+  const scope = { scope: 'ALL', ownerId: null, sql: '1 = 1' } as never;
+
+  it('带登录态调用时下发明文手机号并写一条批量审计', async () => {
+    const { service, logs } = makeService({ listRows: [listRow] });
+    const result = await service.list(scope, { page: 1, pageSize: 20 }, { id: 9, role: ROLE.ADMIN });
+    expect(result).toMatchObject({
+      total: 1,
+      items: [
+        {
+          id: 9647,
+          company: '祁东县行间汽车店',
+          phonePlain: '13812342337',
+          phonePlainList: ['13812342337'],
+        },
+      ],
+    });
+    expect(logs.save).toHaveBeenCalledTimes(1);
+    expect(logs.save.mock.calls[0]?.[0]).toMatchObject({
+      action: 'CUSTOMER_LIST_PLAIN_PHONE',
+      userId: 9,
+      detail: { count: 1, page: 1, pageSize: 20 },
+    });
+  });
+
+  it('不带登录态（公共池兼容路径）不下发明文、不写明文审计', async () => {
+    const { service, logs } = makeService({ listRows: [listRow] });
+    const result = await service.list(scope, { page: 1, pageSize: 20 });
+    expect(result).toMatchObject({ items: [{ phoneMask: '151****7047' }] });
+    expect((result as unknown as { items: Row[] }).items[0]?.phonePlain).toBeUndefined();
+    expect(logs.save).not.toHaveBeenCalled();
   });
 });

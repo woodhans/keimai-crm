@@ -20,7 +20,7 @@ export class CustomerController {
 
   @Get()
   public list(@Req() req: ScopedRequest, @Query() query: CustomerListQuery): Promise<unknown> {
-    return this.customers.list(req.dataScope!, query);
+    return this.customers.list(req.dataScope!, query, req.user);
   }
 
   @Get('pool')
