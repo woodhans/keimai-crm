@@ -19,6 +19,7 @@
 | 013 | WebSocket 连接鉴权缺失 | 中（安全） | OPEN | `apps/api/src/modules/**/gateway*`、`apps/admin/src/hooks/useWsEvent.ts` |
 | 014 | 复跑 C1~C8 全量校验并回传结果 | 中（流程） | OPEN | `tests/verify_m1.py`、`tests/verify_m1_runtime.py` |
 | 015 | APP 缺少「有效沟通登记」入口 | 中（PRD 未落地） | **CLOSED**（2026-12-16 / CH-40） | `mobile/.../feature/followup/`、`ReportUploadWorker.kt` |
+| 016 | APP 呼叫报 42201「提交数据不合法」（显式 null 字段被 zod 拒绝） | 高（阻塞拨号） | **CLOSED**（2026-12-25 / CH-47） | `apps/api/src/modules/call/call.dto.ts`、`mobile/.../data/repo/CallRepository.kt` |
 
 已修复（同日，见 `tests/local_runtime_validation.md`）：
 

@@ -125,20 +125,9 @@ data class CustomerActionDto(
 // ---------------------------------------------------------------- 通话
 
 /**
- * 签发令牌请求。
- * 不再传 phoneHash：服务端以 customer.phone_hash 为权威，响应里下发权威值。
+ * 签发令牌请求体由 CallRepository.issueToken 用 JsonObject 直接构造，
+ * 只发非空字段（后端 zod .optional() 不接受显式 null；全局 Json 需保留 explicitNulls 供上报 customerId=null）。
  */
-@Serializable
-data class CallTokenRequest(
-    val customerId: Long,
-    /** V2.3：销售选定的被叫号码；为空时服务端用第一个号码。 */
-    val phone: String? = null,
-    /** V2.3：按有效手机号列表下标（1-based）选号，优先于 phone。 */
-    val phoneIndex: Int? = null,
-    val appVersion: String,
-    val deviceId: String,
-    val clientRequestId: String,
-)
 
 @Serializable
 data class CallTokenResponse(

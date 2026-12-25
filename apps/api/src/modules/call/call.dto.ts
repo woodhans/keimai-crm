@@ -50,8 +50,17 @@ export function assertAppVersion(version: string): void {
   }
 }
 
+/** Kotlin data class 的可空字段会显式序列化为 null，而 zod .optional() 只接受 undefined。 */
+function stripNullFields(body: unknown): unknown {
+  return body !== null && typeof body === 'object' && !Array.isArray(body)
+    ? Object.fromEntries(
+        Object.entries(body as Record<string, unknown>).filter(([, value]) => value !== null),
+      )
+    : body;
+}
+
 export function parseTokenRequest(body: unknown): CallTokenQuery {
-  const parsed = callTokenRequestSchema.safeParse(body);
+  const parsed = callTokenRequestSchema.safeParse(stripNullFields(body));
   if (!parsed.success) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
   assertAppVersion((parsed.data as CallTokenRequest).appVersion);
   return parsed.data as CallTokenQuery;
@@ -63,20 +72,20 @@ export interface ParsedReport {
 }
 
 export function parseReport(body: unknown): ParsedReport {
-  const parsed = callReportSchema.safeParse(body);
+  const parsed = callReportSchema.safeParse(stripNullFields(body));
   if (!parsed.success) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
   return { report: parsed.data, body };
 }
 
 export function parseRedialRequest(body: unknown): CallRedialRequest {
-  const parsed = callRedialRequestSchema.safeParse(body);
+  const parsed = callRedialRequestSchema.safeParse(stripNullFields(body));
   if (!parsed.success) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
   assertAppVersion(parsed.data.appVersion);
   return parsed.data;
 }
 
 export function parseNoteRequest(body: unknown): CallNoteRequest {
-  const parsed = callNoteRequestSchema.safeParse(body);
+  const parsed = callNoteRequestSchema.safeParse(stripNullFields(body));
   if (!parsed.success) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
   return parsed.data;
 }

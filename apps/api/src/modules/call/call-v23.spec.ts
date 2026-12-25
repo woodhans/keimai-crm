@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ROLE } from '@keimai/shared';
 import { CallTokenService } from './call-token.service';
 import { CallReportService, toCallSessionListItem } from './call-report.service';
+import { parseTokenRequest } from './call.dto';
 import { BizException } from '../../common/filters/biz.exception';
 import { CallSessionEntity } from './call.entity';
 import { CustomerEntity } from '../customer/customer.entity';
@@ -191,5 +192,45 @@ describe('V2.3 通话备注与续拨目标', () => {
       BizException,
     );
     expect(sessions.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('CH-47 显式 null 字段兼容', () => {
+  it('APP 传入 phone=null + phoneIndex=1 时不再触发 42201', () => {
+    expect(
+      parseTokenRequest({
+        customerId: 3062,
+        phone: null,
+        phoneIndex: 1,
+        appVersion: '2.1.0',
+        deviceId: '4425c1206caeafd5',
+        clientRequestId: 'effce8fa-75fc-4658-ba18-eb038f9770e1',
+      }),
+    ).toEqual({
+      customerId: 3062,
+      phoneIndex: 1,
+      appVersion: '2.1.0',
+      deviceId: '4425c1206caeafd5',
+      clientRequestId: 'effce8fa-75fc-4658-ba18-eb038f9770e1',
+    });
+  });
+
+  it('phoneHash=null 等可空字段同样被剥离', () => {
+    expect(
+      parseTokenRequest({
+        customerId: 7,
+        phoneHash: null,
+        phone: null,
+        phoneIndex: null,
+        appVersion: '2.1.0',
+        deviceId: 'd1',
+        clientRequestId: 'c1',
+      }),
+    ).toEqual({
+      customerId: 7,
+      appVersion: '2.1.0',
+      deviceId: 'd1',
+      clientRequestId: 'c1',
+    });
   });
 });

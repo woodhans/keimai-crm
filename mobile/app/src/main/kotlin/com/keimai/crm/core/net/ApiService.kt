@@ -1,6 +1,7 @@
 package com.keimai.crm.core.net
 
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
@@ -63,8 +64,9 @@ interface ApiService {
 
     // ---------------------------------------------------------------- 通话
 
+    /** CH-47：使用 JsonObject 只发非空字段，避免显式 phone=null 触发后端 zod 42201。 */
     @POST("calls/token")
-    suspend fun callToken(@Body body: CallTokenRequest): ApiEnvelope<CallTokenResponse>
+    suspend fun callToken(@Body body: JsonObject): ApiEnvelope<CallTokenResponse>
 
     @POST("calls/report")
     suspend fun callReport(@Body body: CallReportRequest): ApiEnvelope<CallReportResponse>

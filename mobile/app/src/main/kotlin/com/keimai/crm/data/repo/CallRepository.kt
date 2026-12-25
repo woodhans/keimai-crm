@@ -9,10 +9,11 @@ import com.keimai.crm.core.net.CallNoteUpdateRequest
 import com.keimai.crm.core.net.CallRedialRequest
 import com.keimai.crm.core.net.CallReportResponse
 import com.keimai.crm.core.net.CallSessionDto
-import com.keimai.crm.core.net.CallTokenRequest
 import com.keimai.crm.core.net.CallTokenResponse
 import com.keimai.crm.core.net.TokenStore
 import com.keimai.crm.core.net.callApi
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,23 +24,27 @@ class CallRepository @Inject constructor(
     private val store: TokenStore,
 ) {
 
-    /** 拨打前签发令牌：服务端返回明文号码与权威 phoneHash、阈值快照。 */
+    /**
+     * 拨打前签发令牌：服务端返回明文号码与权威 phoneHash、阈值快照。
+     * CH-47：后端 zod 对 phone/phoneIndex 是 .optional()（不接受 null），
+     * 而全局 Json 显式编码 null（上报 customerId=null 需要），故这里手工构造只含非空字段的请求体。
+     */
     suspend fun issueToken(
         customerId: Long,
         phone: String? = null,
         phoneIndex: Int? = null,
     ): ApiResult<CallTokenResponse> = callApi {
         api.callToken(
-            CallTokenRequest(
-                customerId = customerId,
-                phone = phone,
-                phoneIndex = phoneIndex,
-                    appVersion = AppConfig.appVersion,
-                    deviceId = store.deviceId,
-                    clientRequestId = UUID.randomUUID().toString(),
-                ),
-            )
-        }
+            buildJsonObject {
+                put("customerId", customerId)
+                phone?.let { put("phone", it) }
+                phoneIndex?.let { put("phoneIndex", it) }
+                put("appVersion", AppConfig.appVersion)
+                put("deviceId", store.deviceId)
+                put("clientRequestId", UUID.randomUUID().toString())
+            },
+        )
+    }
 
     suspend fun report(request: CallReportRequest): ApiResult<CallReportResponse> =
         callApi { api.callReport(request) }
