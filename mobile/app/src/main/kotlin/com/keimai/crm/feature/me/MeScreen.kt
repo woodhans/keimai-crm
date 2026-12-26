@@ -30,6 +30,7 @@ import com.keimai.crm.core.net.ErrorCodes
 import com.keimai.crm.core.net.PerformanceResultDto
 import com.keimai.crm.core.net.TokenStore
 import com.keimai.crm.core.net.clearIfUnauthorized
+import com.keimai.crm.data.queue.ReportUploader
 import com.keimai.crm.data.repo.AuthRepository
 import com.keimai.crm.data.repo.PerformanceRepository
 import com.keimai.crm.ui.common.Dict
@@ -48,6 +49,7 @@ class MeViewModel @Inject constructor(
     private val performance: PerformanceRepository,
     private val store: TokenStore,
     private val auth: AuthRepository,
+    private val uploader: ReportUploader,
 ) : ViewModel() {
 
     data class UiState(
@@ -107,6 +109,19 @@ class MeViewModel @Inject constructor(
 
     fun clearNotice() = _state.update { it.copy(notice = null) }
 
+    /** CH-55：手动补传积压的通话上报，避免后台调度被 ROM 限制后无入口可恢复。 */
+    fun flushPending() {
+        _state.update { it.copy(notice = "正在补传通话记录…") }
+        viewModelScope.launch {
+            val allSent = uploader.flush()
+            _state.update {
+                it.copy(
+                    notice = if (allSent) "通话记录已全部补传" else "部分记录暂未送达，联网后会自动重试",
+                )
+            }
+        }
+    }
+
     fun logout() {
         viewModelScope.launch { auth.logout() }
     }
@@ -144,6 +159,12 @@ fun MeScreen(
                     InfoRow("设备号", viewModel.deviceId)
                     InfoRow("APP 版本", AppConfig.appVersion)
                     InfoRow("待补传上报", if (pending > 0) "$pending 条（联网后自动补传）" else "无")
+                    OutlinedButton(
+                        onClick = viewModel::flushPending,
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) {
+                        Text("立即补传通话记录")
+                    }
                 }
             }
 
@@ -219,7 +240,7 @@ fun MeScreen(
             }
 
             Text(
-                text = "列表与详情中的手机号始终脱敏；明文号码仅在拨号时由服务端一次性下发，不落盘。",
+                text = "已登录账号可查看完整手机号；拨号明文号码仅内存使用，不落盘，通话上报只传盲索引与脱敏串。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 12.dp, bottom = 24.dp),

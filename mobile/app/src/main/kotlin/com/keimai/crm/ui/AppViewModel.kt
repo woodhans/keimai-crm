@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -81,12 +82,14 @@ class AppViewModel @Inject constructor(
     val message: StateFlow<String?> = _message.asStateFlow()
 
     init {
-        // 冷启动回补：上次进程被杀时留下的在途会话，重新读一次系统通话记录补上报。
+        // 冷启动回补：上次进程被杀时留下的在途会话，重新读一次系统通话记录补上报；
+        // 同时立即补传 Room 队列（CH-55：不依赖 WorkManager 调度）。
         if (store.isLoggedIn) {
-            viewModelScope.launch {
+            viewModelScope.launch(Dispatchers.IO) {
                 coordinator.recoverOpenSessions()
-                refreshSimOptions()
+                coordinator.flushPending()
             }
+            refreshSimOptions()
         }
     }
 

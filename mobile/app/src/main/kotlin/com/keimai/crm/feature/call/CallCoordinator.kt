@@ -22,6 +22,7 @@ import com.keimai.crm.core.time.TimeUtil
 import com.keimai.crm.data.local.OpenCallSessionDao
 import com.keimai.crm.data.local.OpenCallSessionEntity
 import com.keimai.crm.data.queue.ReportQueue
+import com.keimai.crm.data.queue.ReportUploader
 import com.keimai.crm.data.repo.CallRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +68,7 @@ class CallCoordinator @Inject constructor(
     private val callLog: CallLogReader,
     private val watcher: CallStateWatcher,
     private val queue: ReportQueue,
+    private val uploader: ReportUploader,
     private val sessions: OpenCallSessionDao,
 ) {
 
@@ -283,9 +285,12 @@ class CallCoordinator @Inject constructor(
         }
     }
 
-    /** App 回到前台时调用：兜底触发采集（权限缺失或系统延迟时靠它收敛）。 */
+    /** App 回到前台时调用：兜底触发采集 + 主动补传 Room 队列。 */
     fun onAppResumed() {
-        if (active != null) scope.launch { resolve() }
+        scope.launch {
+            if (active != null) resolve()
+            uploader.flushAndSchedule()
+        }
     }
 
     /** 冷启动回补：把上次没采集完的在途会话补上。 */
@@ -294,8 +299,10 @@ class CallCoordinator @Inject constructor(
         for (row in sessions.all()) {
             val callLogRow = callLog.readLatestOutgoing(row.dialAtMs, row.phoneTail)
             if (callLogRow == null) {
-                // 超过保留窗口仍无记录：判定为未接通/被系统清理，丢弃在途会话避免无限堆积。
+                // CH-55：超过保留窗口仍无 CallLog（未接通 / 权限受限 / 进程被杀）时，
+                // 不再静默丢弃，而是补一条 0 秒呼出上报，保证沟通记录留痕。
                 if (System.currentTimeMillis() - row.createdAtMs > STALE_SESSION_MS) {
+                    enqueue(row, CallReportFactory.fallbackUnconnected(row.dialAtMs))
                     sessions.delete(row.clientRequestId)
                 }
                 continue
@@ -305,6 +312,9 @@ class CallCoordinator @Inject constructor(
             sessions.delete(row.clientRequestId)
         }
     }
+
+    /** 主动补传 Room 中积压的通话上报（回到前台 / 「我的」页手动触发）。 */
+    suspend fun flushPending() = uploader.flushAndSchedule()
 
     private suspend fun enqueue(
         session: OpenCallSessionEntity,
@@ -321,6 +331,9 @@ class CallCoordinator @Inject constructor(
             dialedPhone = dialedPhone,
         )
         queue.enqueue(request)
+        // CH-55：前台直传优先，绕开国产 ROM 对 WorkManager 后台任务的限制。
+        // 失败/离线仍留在 Room，由 Worker 与下次回到前台继续补传；dedupKey 保证幂等。
+        uploader.flushAndSchedule()
     }
 
     /** 系统落通话记录有延迟：指数退避重试，而不是固定 sleep。 */

@@ -42,7 +42,13 @@ class ReportQueue @Inject constructor(
 
     suspend fun markAttempt(dedupKey: String, error: String?) = dao.markAttempt(dedupKey, error)
 
-    /** 触发一次补传；已在排队/执行中的同名任务不重复入队。 */
+    /**
+     * 触发一次后台补传。
+     *
+     * CH-55：改用 APPEND_OR_REPLACE —— 旧的 KEEP 策略一旦某个唯一任务卡在
+     * PENDING/RUNNING（国产 ROM 省电限制等），后续所有入队都会被静默忽略。
+     * 新任务替换旧任务后，Room 队列里所有未上报记录都会被重新 drain。
+     */
     fun scheduleUpload() {
         val request = OneTimeWorkRequestBuilder<ReportUploadWorker>()
             .setConstraints(
@@ -53,7 +59,7 @@ class ReportQueue @Inject constructor(
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context)
-            .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request)
+            .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
     private fun CallReportRequest.toEntity(): PendingReportEntity = PendingReportEntity(
