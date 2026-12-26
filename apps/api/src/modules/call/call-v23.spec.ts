@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ROLE } from '@keimai/shared';
 import { CallTokenService } from './call-token.service';
 import { CallReportService, toCallSessionListItem } from './call-report.service';
-import { parseRedialRequest, parseTokenRequest } from './call.dto';
+import { parseRedialRequest, parseReport, parseTokenRequest } from './call.dto';
 import { belongMonthOf } from './call-judge.domain';
 import { BizException } from '../../common/filters/biz.exception';
 import { CallSessionEntity } from './call.entity';
@@ -492,5 +492,49 @@ describe('CH-53 call.dialing 事件发布', () => {
       actor(11, ROLE.SALES),
     );
     expect(events.publish).not.toHaveBeenCalled();
+  });
+});
+
+/** CH-55：Room 队列上报体含显式 null（customerId / dialedPhone / reasonCode），必须能解析入账。 */
+describe('CH-55 队列上报形状兼容', () => {
+  const baseReport = {
+    callToken: 'tok-1',
+    salesId: 4,
+    customerId: null,
+    phoneHash: 'a'.repeat(64),
+    callDateMs: 1_765_000_000_000,
+    durationSec: 0,
+    direction: 'OUTGOING',
+    dataSource: 'APP_TIMER_ANDROID',
+    deviceId: 'd1',
+    offline: false,
+    dialAt: '2026-12-26T12:00:00+08:00',
+    belongMonth: '2026-12',
+    thresholdSnapshotSec: 30,
+    thresholdLevel: 'L1',
+    thresholdIssuedAt: '2026-12-26T11:59:00+08:00',
+    confidence: 'LOW',
+    reviewStatus: 'NONE',
+    queueType: 'NORMAL',
+    reasonCode: null,
+    isCountedPerformance: false,
+    dedupKey: '0'.repeat(64),
+    checksum: '0'.repeat(64),
+    dialedPhone: null,
+    reportedAt: '2026-12-26T12:01:00+08:00',
+    appVersion: '2.1.0',
+    clientRequestId: 'c1',
+  };
+
+  it('手动拨号 customerId=null 与显式 null 可选字段均可解析', () => {
+    const parsed = parseReport(baseReport);
+    expect(parsed.report.customerId).toBeNull();
+    expect(parsed.report.dialedPhone).toBeUndefined();
+    expect(parsed.report.reasonCode).toBeNull();
+  });
+
+  it('客户呼叫 customerId 为正整数时照常解析', () => {
+    const parsed = parseReport({ ...baseReport, customerId: 3062 });
+    expect(parsed.report.customerId).toBe(3062);
   });
 });

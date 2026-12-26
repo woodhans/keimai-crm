@@ -110,7 +110,8 @@ export interface CallTokenResponse {
 export const callReportSchema = z.object({
   callToken: z.string().min(1).max(64),
   salesId: z.number().int().positive(),
-  customerId: z.number().int().positive().nullable(),
+  /** CH-49 手动拨号未命中客户时为 null；CH-55 兼容显式 null 剥除后缺省的情况。 */
+  customerId: z.number().int().positive().nullable().optional().default(null),
   phoneHash: hex64,
   callDateMs: z.number().int().nonnegative(),
   durationSec: z.number().int().nonnegative(),
