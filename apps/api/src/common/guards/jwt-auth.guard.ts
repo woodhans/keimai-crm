@@ -11,7 +11,7 @@ import { ALL_ROLES, type Role } from '@keimai/shared';
 import { BizException } from '../filters/biz.exception';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { TOKEN_BLACKLIST, type TokenBlacklist } from './token-blacklist';
-import type { AuthRequest } from './roles.guard';
+import type { AuthRequest, AuthenticatedUser } from './roles.guard';
 
 export interface AccessTokenPayload {
   readonly sub: number;
@@ -51,8 +51,18 @@ export class JwtAuthGuard implements CanActivate {
     const header = request.headers.authorization;
     const raw = typeof header === 'string' ? header : '';
     const token = raw.startsWith('Bearer ') ? raw.slice(7).trim() : '';
-    if (token.length === 0) throw new BizException(40101);
+    const actor = token.length === 0 ? null : await this.verifyAccessToken(token);
+    if (actor === null) throw new BizException(40101);
+    request.user = actor;
+    return true;
+  }
 
+  /**
+   * HTTP 与 WebSocket 共用的唯一 access token 校验入口（CH-52 / issues/013）。
+   * 统一 secret / issuer / audience / 角色白名单 / Redis 黑名单，禁止 WS 另写一套解析。
+   * 任何校验失败返回 null（fail-closed），由调用方决定抛 40101 或断开 socket。
+   */
+  public async verifyAccessToken(token: string): Promise<AuthenticatedUser | null> {
     let payload: AccessTokenPayload;
     try {
       payload = this.jwt.verify<AccessTokenPayload>(token, {
@@ -61,22 +71,21 @@ export class JwtAuthGuard implements CanActivate {
         audience: 'keimai-clients',
       });
     } catch {
-      throw new BizException(40101);
+      return null;
     }
     if (payload.type !== 'access' || !ALL_ROLES.includes(payload.role)) {
-      throw new BizException(40101);
+      return null;
     }
     if (await this.blacklist.has(payload.tokenId)) {
-      throw new BizException(40101);
+      return null;
     }
-    request.user = {
+    return {
       id: payload.sub,
       account: payload.account,
       role: payload.role,
       supervisorId: payload.supervisorId,
       tokenId: payload.tokenId,
     };
-    return true;
   }
 
   /** 吊销 tokenId；ttl 应覆盖该令牌的剩余有效期（access 2h / refresh 7d）。 */

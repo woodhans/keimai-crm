@@ -11,7 +11,7 @@
 import { useEffect } from 'react';
 import { io } from 'socket.io-client';
 import { EVENT_NAME, SOCKET_EVENT_NAME } from '@keimai/shared';
-import { AUTH_TOKEN_KEY } from '../stores/auth';
+import { useAuthStore } from '../stores/auth';
 
 /** 客户端关心的业务事件（只读刷新，不发起任何写操作）。 */
 const REFRESH_EVENTS: readonly string[] = [
@@ -57,8 +57,10 @@ export function withNamespace(url: string, namespace: string): string {
 }
 
 export function useWsEvent(onEvent: (eventName: string) => void): void {
+  // CH-52 / issues/013：订阅 accessToken 变化，登录/刷新/登出后立即断开旧连接并用新 token 重连。
+  const token = useAuthStore((state) => state.accessToken);
+
   useEffect((): (() => void) | undefined => {
-    const token: string | null = localStorage.getItem(AUTH_TOKEN_KEY);
     if (token === null || token.length === 0) return undefined;
 
     const url: string =
@@ -84,5 +86,5 @@ export function useWsEvent(onEvent: (eventName: string) => void): void {
       socket.off(SOCKET_EVENT_NAME, handleEnvelope);
       socket.disconnect();
     };
-  }, [onEvent]);
+  }, [onEvent, token]);
 }
