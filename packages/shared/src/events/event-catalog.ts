@@ -40,6 +40,8 @@ export const EVENT_NAME = {
   NOTICE_CREATED: 'notice.created',
 
   /** V2.1 新增。 */
+  /** CH-53：APP/PC 发起呼叫令牌签发时推送，供同账号 PC 自动打开客户详情。 */
+  CALL_DIALING: 'call.dialing',
   CALL_REPORTED: 'call.reported',
   CALL_REVIEWED: 'call.reviewed',
   CALL_UNCLAIMED: 'call.unclaimed',
@@ -76,6 +78,7 @@ export const V1_EVENT_NAMES: readonly EventName[] = [
 ] as const;
 
 export const V21_EVENT_NAMES: readonly EventName[] = [
+  EVENT_NAME.CALL_DIALING,
   EVENT_NAME.CALL_REPORTED,
   EVENT_NAME.CALL_REVIEWED,
   EVENT_NAME.CALL_UNCLAIMED,
@@ -120,6 +123,16 @@ export interface EventEnvelope<P> {
   readonly occurredAt: string;
   readonly scope: EventScope;
   readonly payload: P;
+}
+
+/** CH-53 call.dialing 载荷关键字段；严禁包含明文手机号。 */
+export interface CallDialingPayload {
+  readonly salesId: number;
+  readonly customerId: number;
+  readonly callToken: string;
+  readonly sourceSim: string | null;
+  readonly issuedAt: string;
+  readonly manualDial: boolean;
 }
 
 /** call.reported 载荷关键字段。 */
@@ -203,6 +216,7 @@ export interface AccountDisabledPayload {
 
 /** 每个事件对应的载荷类型映射；未逐一声明者使用通用记录类型。 */
 export interface EventPayloadMap {
+  'call.dialing': CallDialingPayload;
   'call.reported': CallReportedPayload;
   'threshold.changed': ThresholdChangedPayload;
   'template.changed': TemplateChangedPayload;

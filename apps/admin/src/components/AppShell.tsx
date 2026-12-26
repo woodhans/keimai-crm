@@ -5,6 +5,7 @@ import { Dropdown, Layout, Menu, Space, Tag, Typography, type MenuProps } from '
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { APP_CONTRACT, ROLE_DATA_SCOPE, roleAllows } from '@keimai/shared';
 import { useAuthStore } from '../stores/auth';
+import { useCallDialingRedirect } from '../hooks/useCallDialingRedirect';
 import { ROUTE_META } from '../router/meta';
 
 const { Header, Content } = Layout;
@@ -16,6 +17,9 @@ export function AppShell(): ReactElement {
   const role = useAuthStore((state) => state.role);
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
+
+  // CH-53：监听同账号 APP 拨号事件并自动打开客户详情（零新增 socket）。
+  useCallDialingRedirect();
 
   /** 菜单只展示当前角色超集允许的页面；与 AuthGuard 同口径。 */
   const menuItems: MenuProps['items'] = ROUTE_META.filter(

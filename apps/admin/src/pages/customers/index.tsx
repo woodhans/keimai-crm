@@ -3,7 +3,8 @@
  * 刷新入口唯一：useWsEvent（事件驱动），无任何周期轮询。
  */
 
-import { useCallback, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Button,
   Card,
@@ -12,6 +13,7 @@ import {
   Modal,
   Select,
   Space,
+  Switch,
   Table,
   Typography,
   Upload,
@@ -46,6 +48,7 @@ import {
 } from '../../components/CustomerDetailDrawer';
 import { listUsers, type UserItem } from '../../api/users';
 import { useWsEvent } from '../../hooks/useWsEvent';
+import { readAutoJump, setAutoJump } from '../../hooks/callDialingBus';
 import { useAuthStore } from '../../stores/auth';
 import { DEFAULT_PAGE_SIZE, tablePagination } from '../../utils/pagination';
 import { downloadTemplate, parseImportWorkbook } from './importTemplate';
@@ -70,6 +73,8 @@ export function CustomersPage(): ReactElement {
   const [assignTarget, setAssignTarget] = useState<CustomerListItem | null>(null);
   const [assigneeId, setAssigneeId] = useState<number | null>(null);
   const [assignReason, setAssignReason] = useState<string>('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [autoJump, setAutoJumpState] = useState<boolean>(readAutoJump);
 
   /** 唯一刷新入口：WS 事件到达后令客户查询失效。 */
   const handleWsEvent = useCallback((): void => {
@@ -174,6 +179,18 @@ export function CustomersPage(): ReactElement {
       reportError(error, '读取客户详情失败');
     }
   }
+
+  /** CH-53：?open=<id> 自动打开客户详情（APP 拨号联动跳转或手工分享链接）。 */
+  useEffect(() => {
+    const raw = searchParams.get('open');
+    if (raw === null) return;
+    const id = Number(raw);
+    if (!Number.isInteger(id) || id <= 0) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('open');
+    setSearchParams(next, { replace: true });
+    void openDetail(id);
+  }, [searchParams, setSearchParams]);
 
   async function openTrajectory(id: number): Promise<void> {
     try {
@@ -333,6 +350,15 @@ export function CustomersPage(): ReactElement {
         title={<Title level={4}>客户资料</Title>}
         extra={
           <Space>
+            <Switch
+              size="small"
+              checked={autoJump}
+              onChange={(value: boolean): void => {
+                setAutoJump(value);
+                setAutoJumpState(value);
+              }}
+            />
+            <Text type="secondary">APP 拨号自动跳转</Text>
             <Button
               onClick={(): void => {
                 downloadTemplate();

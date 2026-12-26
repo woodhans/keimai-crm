@@ -33,12 +33,14 @@ describe('V2.3 多号码拨号', () => {
       encrypt: vi.fn((v: string) => `enc:${v}`),
     };
     const blind = { blindIndex: vi.fn((v: string) => `hash:${v}`) };
+    const events = { publish: vi.fn().mockResolvedValue(undefined) };
     return {
       tokens,
       logs,
       customers,
       aes,
       blind,
+      events,
       service: new CallTokenService(
         tokens as never,
         customers as never,
@@ -46,6 +48,7 @@ describe('V2.3 多号码拨号', () => {
         thresholds as never,
         aes as never,
         blind as never,
+        events as never,
       ),
     };
   }
@@ -281,6 +284,7 @@ describe('CH-49/50 手动拨号与来源卡留痕', () => {
       effectiveForToken: vi.fn().mockResolvedValue({ sec: 30, level: 'L1', configId: 1 }),
     };
     const blind = { blindIndex: vi.fn((v: string) => `hash:${v}`) };
+    const events = { publish: vi.fn().mockResolvedValue(undefined) };
     const service = new CallTokenService(
       tokens as never,
       customers as never,
@@ -288,8 +292,9 @@ describe('CH-49/50 手动拨号与来源卡留痕', () => {
       thresholds as never,
       { decrypt: vi.fn(), encrypt: vi.fn(), mask: vi.fn((v: string) => v) } as never,
       blind as never,
+      events as never,
     );
-    return { service, tokens, logs, thresholds };
+    return { service, tokens, logs, thresholds, events };
   }
 
   const input = {
@@ -411,5 +416,81 @@ describe('CH-49/50 手动拨号上报以令牌 customerId 为准', () => {
       }),
     );
     expect(result.isValid).toBe(true);
+  });
+});
+
+describe('CH-53 call.dialing 事件发布', () => {
+  function makeHarness(matchedCustomerId: number | null) {
+    const tokens = { create: vi.fn((v: unknown) => v), save: vi.fn() };
+    const customers = {
+      findOne: vi.fn().mockResolvedValue(
+        matchedCustomerId === null
+          ? null
+          : { id: matchedCustomerId, ownerId: 11, phoneEnc: Buffer.from('enc', 'utf8'), morePhones: null },
+      ),
+    };
+    const logs = { save: vi.fn() };
+    const thresholds = {
+      effectiveForToken: vi.fn().mockResolvedValue({ sec: 30, level: 'L1', configId: 1 }),
+    };
+    const blind = { blindIndex: vi.fn((v: string) => `hash:${v}`) };
+    const events = { publish: vi.fn().mockResolvedValue(undefined) };
+    const service = new CallTokenService(
+      tokens as never,
+      customers as never,
+      logs as never,
+      thresholds as never,
+      {
+        decrypt: vi.fn().mockReturnValue('13800000001;13900000002'),
+        encrypt: vi.fn(),
+        mask: vi.fn((v: string) => v),
+      } as never,
+      blind as never,
+      events as never,
+    );
+    return { service, events };
+  }
+
+  it('客户呼叫签发令牌后发布 USER 作用域事件，载荷不含明文手机号', async () => {
+    const { service, events } = makeHarness(7);
+    const result = await service.issue(
+      { customerId: 7, sourceSim: '13900000002', appVersion: '2.1.0', deviceId: 'd1', clientRequestId: 'c1' },
+      actor(11, ROLE.SALES),
+    );
+    expect(events.publish).toHaveBeenCalledTimes(1);
+    const [eventName, scope, payload] = events.publish.mock.calls[0] ?? [];
+    expect(eventName).toBe('call.dialing');
+    expect(scope).toEqual({ type: 'USER', id: 11 });
+    expect(payload).toMatchObject({
+      salesId: 11,
+      customerId: 7,
+      callToken: result.callToken,
+      sourceSim: '13900000002',
+      manualDial: false,
+    });
+    expect(JSON.stringify(payload)).not.toContain('13800000001');
+  });
+
+  it('手动拨号命中已有客户时发布事件并标记 manualDial=true', async () => {
+    const { service, events } = makeHarness(42);
+    await service.issue(
+      { customerId: null, phone: '13800000001', sourceSim: '13900000002', appVersion: '2.1.0', deviceId: 'd1', clientRequestId: 'c1' },
+      actor(11, ROLE.SALES),
+    );
+    expect(events.publish).toHaveBeenCalledTimes(1);
+    expect(events.publish.mock.calls[0]?.[2]).toMatchObject({
+      salesId: 11,
+      customerId: 42,
+      manualDial: true,
+    });
+  });
+
+  it('手动拨号未命中客户时不发布事件（PC 无详情可跳）', async () => {
+    const { service, events } = makeHarness(null);
+    await service.issue(
+      { customerId: null, phone: '13800000001', appVersion: '2.1.0', deviceId: 'd1', clientRequestId: 'c1' },
+      actor(11, ROLE.SALES),
+    );
+    expect(events.publish).not.toHaveBeenCalled();
   });
 });

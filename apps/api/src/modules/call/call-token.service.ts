@@ -8,13 +8,14 @@
  *   - 端侧请求里的 phoneHash 仅兼容旧端，**不写入台账**，杜绝伪造上报号码。
  */
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomBytes } from 'node:crypto';
 import { Repository } from 'typeorm';
 import {
   CONFIG_KEYS,
   ERROR_CODE,
+  EVENT_NAME,
   ROLE,
   findConfigDefault,
   type CallTokenResponse,
@@ -22,6 +23,7 @@ import {
 } from '@keimai/shared';
 import { BizException } from '../../common/filters/biz.exception';
 import type { AuthenticatedUser } from '../../common/guards/roles.guard';
+import { EventBusService } from '../../common/events/event-bus.service';
 import { AesGcmService } from '../../common/crypto/aes-gcm.service';
 import { HmacBlindIndexService } from '../../common/crypto/hmac-blind-index.service';
 import { CustomerEntity } from '../customer/customer.entity';
@@ -41,6 +43,8 @@ function configNumber(key: ConfigKey): number {
 
 @Injectable()
 export class CallTokenService {
+  private readonly logger = new Logger(CallTokenService.name);
+
   constructor(
     @InjectRepository(CallTokenLedgerEntity)
     private readonly tokens: Repository<CallTokenLedgerEntity>,
@@ -51,6 +55,7 @@ export class CallTokenService {
     private readonly thresholds: ThresholdService,
     private readonly aes: AesGcmService,
     private readonly blind: HmacBlindIndexService,
+    private readonly events: EventBusService,
   ) {}
 
   /** V2.3：有效手机号（解密）与更多电话（明文）分组，均为该客户可拨打号码。 */
@@ -163,6 +168,29 @@ export class CallTokenService {
       deviceId: input.deviceId,
     });
     await this.tokens.save(row);
+
+    // CH-53：关联客户时向同账号 PC 推送拨号事件（用户房间隔离）；载荷不含明文手机号。
+    // 推送失败不阻断呼叫主链路，仅记 warn。
+    if (customerId !== null) {
+      try {
+        await this.events.publish(
+          EVENT_NAME.CALL_DIALING,
+          { type: 'USER', id: user.id },
+          {
+            salesId: user.id,
+            customerId,
+            callToken,
+            sourceSim: input.sourceSim ?? null,
+            issuedAt: issuedAt.toISOString(),
+            manualDial: input.customerId === null,
+          },
+          `call-dialing:${callToken}`,
+          issuedAt.toISOString(),
+        );
+      } catch (error) {
+        this.logger.warn(`publish call.dialing failed: ${String(error)}`);
+      }
+    }
 
     return {
       callToken,

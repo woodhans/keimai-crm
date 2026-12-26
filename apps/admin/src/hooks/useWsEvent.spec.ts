@@ -8,8 +8,10 @@
  *   握手成功却收不到任何事件。故命名空间必须**恒为 `/km`**。
  */
 
-import { describe, expect, it } from 'vitest';
-import { withNamespace } from './useWsEvent';
+import { describe, expect, it, vi } from 'vitest';
+import { EVENT_NAME } from '@keimai/shared';
+import { subscribeCallDialing } from './callDialingBus';
+import { createEnvelopeHandler, withNamespace } from './useWsEvent';
 
 describe('withNamespace', () => {
   it('普通 origin → 追加 /km', () => {
@@ -43,5 +45,67 @@ describe('withNamespace', () => {
 
   it('空串 → 返回 /km（不抛异常）', () => {
     expect(withNamespace('', 'km')).toBe('/km');
+  });
+});
+
+describe('createEnvelopeHandler（CH-53 事件分发）', () => {
+  it('call.dialing 触发刷新回调并投递到自动跳转总线', () => {
+    const onEvent = vi.fn();
+    const listener = vi.fn();
+    const off = subscribeCallDialing(listener);
+    const envelope = {
+      eventId: 'ws-dial-001',
+      eventName: EVENT_NAME.CALL_DIALING,
+      payload: {
+        salesId: 4,
+        customerId: 3062,
+        callToken: 'token-001',
+        sourceSim: null,
+        issuedAt: '2026-12-26T08:00:00.000Z',
+        manualDial: false,
+      },
+    };
+
+    const handler = createEnvelopeHandler(onEvent);
+    handler(envelope);
+    expect(onEvent).toHaveBeenCalledWith(EVENT_NAME.CALL_DIALING);
+    expect(listener).toHaveBeenCalledWith(envelope);
+
+    off();
+  });
+
+  it('同一 eventId 重复投递只触发一次跳转总线', () => {
+    const onEvent = vi.fn();
+    const listener = vi.fn();
+    const off = subscribeCallDialing(listener);
+    const envelope = {
+      eventId: 'ws-dial-002',
+      eventName: EVENT_NAME.CALL_DIALING,
+      payload: {
+        salesId: 4,
+        customerId: 3062,
+        callToken: 'token-002',
+        sourceSim: null,
+        issuedAt: '2026-12-26T08:00:00.000Z',
+        manualDial: false,
+      },
+    };
+
+    const handler = createEnvelopeHandler(onEvent);
+    handler(envelope);
+    handler(envelope);
+    expect(onEvent).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    off();
+  });
+
+  it('非白名单事件与非法信封被忽略', () => {
+    const onEvent = vi.fn();
+    const handler = createEnvelopeHandler(onEvent);
+    handler(null);
+    handler({ eventName: 123 });
+    handler({ eventName: 'unknown.event' });
+    expect(onEvent).not.toHaveBeenCalled();
   });
 });

@@ -12,9 +12,12 @@ import { useEffect } from 'react';
 import { io } from 'socket.io-client';
 import { EVENT_NAME, SOCKET_EVENT_NAME } from '@keimai/shared';
 import { useAuthStore } from '../stores/auth';
+import { emitCallDialing } from './callDialingBus';
 
 /** 客户端关心的业务事件（只读刷新，不发起任何写操作）。 */
 const REFRESH_EVENTS: readonly string[] = [
+  /** CH-53：同账号 PC 跳转详情后同步刷新客户列表。 */
+  EVENT_NAME.CALL_DIALING,
   EVENT_NAME.IMPORT_FINISHED,
   EVENT_NAME.CUSTOMER_CLAIMED,
   EVENT_NAME.CUSTOMER_REASSIGNED,
@@ -56,6 +59,23 @@ export function withNamespace(url: string, namespace: string): string {
   return `${base}/${ns}`;
 }
 
+/**
+ * 构造固定名 `km:event` 的信封处理器（纯函数，便于单测）：
+ * 只分发 REFRESH_EVENTS 白名单事件；call.dialing 额外投递给自动跳转总线。
+ */
+export function createEnvelopeHandler(
+  onEvent: (eventName: string) => void,
+): (raw: unknown) => void {
+  return (raw: unknown): void => {
+    if (typeof raw !== 'object' || raw === null) return;
+    const eventName = (raw as { eventName?: unknown }).eventName;
+    if (typeof eventName !== 'string') return;
+    if (!REFRESH_EVENTS.includes(eventName)) return;
+    onEvent(eventName);
+    if (eventName === EVENT_NAME.CALL_DIALING) emitCallDialing(raw);
+  };
+}
+
 export function useWsEvent(onEvent: (eventName: string) => void): void {
   // CH-52 / issues/013：订阅 accessToken 变化，登录/刷新/登出后立即断开旧连接并用新 token 重连。
   const token = useAuthStore((state) => state.accessToken);
@@ -72,13 +92,7 @@ export function useWsEvent(onEvent: (eventName: string) => void): void {
     });
 
     // 只订阅固定事件名一次，再按信封的 eventName 分发到业务事件。
-    const handleEnvelope = (raw: unknown): void => {
-      if (typeof raw !== 'object' || raw === null) return;
-      const eventName = (raw as { eventName?: unknown }).eventName;
-      if (typeof eventName !== 'string') return;
-      if (!REFRESH_EVENTS.includes(eventName)) return;
-      onEvent(eventName);
-    };
+    const handleEnvelope = createEnvelopeHandler(onEvent);
 
     socket.on(SOCKET_EVENT_NAME, handleEnvelope);
 
