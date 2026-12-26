@@ -6,6 +6,7 @@ import com.keimai.crm.core.net.CustomerActionDto
 import com.keimai.crm.core.net.CustomerClaimRequest
 import com.keimai.crm.core.net.CustomerDetailDto
 import com.keimai.crm.core.net.CustomerPageDto
+import com.keimai.crm.core.net.IndustryListDto
 import com.keimai.crm.core.net.TrajectoryDto
 import com.keimai.crm.core.net.callApi
 import javax.inject.Inject
@@ -65,4 +66,7 @@ class CustomerRepository @Inject constructor(
     /** 抢领必须回传列表里的 version（乐观锁），否则 40910。 */
     suspend fun claim(customerId: Long, version: Int): ApiResult<CustomerActionDto> =
         callApi { api.claim(customerId, CustomerClaimRequest(version)) }
+
+    /** CH-51：所属行业去重下拉列表。 */
+    suspend fun industries(): ApiResult<IndustryListDto> = callApi { api.industries() }
 }

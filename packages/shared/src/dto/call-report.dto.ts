@@ -61,6 +61,8 @@ export const CALL_REPORT_GRACE_SEC = 4 * 60 * 60;
 
 export const callTokenRequestSchema = z.object({
   customerId: z.number().int().positive(),
+  /** CH-50：本次呼叫使用的销售主卡/副卡号码（后台绑定），仅留痕不参与拨号鉴权。 */
+  sourceSim: z.string().max(20).optional(),
   /**
    * 兼容旧端：端侧若自带盲索引可继续回传，但**服务端一律以 customer.phone_hash 为权威覆盖**，
    * 端侧不得据此伪造上报号码。APP 端不再传该字段（响应里下发权威值）。
@@ -75,10 +77,23 @@ export const callTokenRequestSchema = z.object({
   clientRequestId: z.string().min(1).max(64),
 });
 
+/** CH-49：APP 拨号键盘直拨（不关联客户时 customerId=null，被叫号码必填）。 */
+export const manualCallTokenRequestSchema = z.object({
+  customerId: z.null().optional(),
+  phone: z.string().regex(/^1[3-9]\d{9}$/),
+  sourceSim: z.string().max(20).optional(),
+  appVersion: z.string().min(1).max(16),
+  deviceId: z.string().min(1).max(64),
+  clientRequestId: z.string().min(1).max(64),
+});
+
 export type CallTokenRequest = z.infer<typeof callTokenRequestSchema>;
+export type ManualCallTokenRequest = z.infer<typeof manualCallTokenRequestSchema>;
 
 export interface CallTokenResponse {
   readonly callToken: string;
+  /** CH-49：本次呼叫关联的客户 ID；手动拨号未命中客户时为 null。 */
+  readonly customerId?: number | null;
   /** 拨打用明文手机号：仅签发时一次性下发，服务端同步写 sys_operation_log 留痕。 */
   readonly phone: string;
   /** 权威盲索引（customer.phone_hash）：上报必须原样回带，否则 40913 CALL_TOKEN_INVALID。 */
@@ -126,6 +141,8 @@ export type CallReportRequest = z.infer<typeof callReportSchema>;
 
 /** V2.3：通话记录续拨（重新签发令牌，不返回历史明文）。 */
 export const callRedialRequestSchema = z.object({
+  /** CH-50：续拨时使用的销售主卡/副卡号码。 */
+  sourceSim: z.string().max(20).optional(),
   appVersion: z.string().min(1).max(16),
   deviceId: z.string().min(1).max(64),
   clientRequestId: z.string().min(1).max(64),

@@ -235,8 +235,10 @@ export class ThresholdService {
   }
 
   /** 供 callToken 签发使用：直接取当前生效配置。 */
-  public async effectiveForToken(customerId: number): Promise<EffectiveThresholdResponse> {
-    return this.effective(customerId);
+  public async effectiveForToken(
+    customerId: number | null,
+  ): Promise<EffectiveThresholdResponse> {
+    return this.effective(customerId ?? undefined);
   }
 }
 

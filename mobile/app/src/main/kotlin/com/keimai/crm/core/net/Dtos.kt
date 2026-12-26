@@ -26,6 +26,21 @@ data class LoginResponse(
     val user: UserDto,
 )
 
+/** CH-50：GET /me 个人信息，simPhones 为「主卡;副卡1;副卡2」分号分隔串。 */
+@Serializable
+data class ProfileDto(
+    val id: Long,
+    val name: String,
+    val account: String,
+    val role: String,
+    val phone: String? = null,
+    val simPhones: String? = null,
+    val status: String = "",
+    val supervisorId: Long? = null,
+    val supervisorName: String? = null,
+    val createdAt: String = "",
+)
+
 /**
  * 报文签名 nonce。
  * sessionSalt 服务端当前未下发（issues/007）；端侧按约定派生，字段保留以便服务端补齐后零改动接入。
@@ -72,6 +87,10 @@ data class CustomerPageDto(
     val page: Int = 1,
     val pageSize: Int = 50,
 )
+
+/** CH-51：GET /customers/industries 返回的去重所属行业列表。 */
+@Serializable
+data class IndustryListDto(val items: List<String> = emptyList())
 
 @Serializable
 data class CustomerDetailDto(
@@ -132,6 +151,8 @@ data class CustomerActionDto(
 @Serializable
 data class CallTokenResponse(
     val callToken: String,
+    /** CH-49：令牌关联的权威客户 ID；手动拨号未命中客户时为 null。 */
+    val customerId: Long? = null,
     /** 拨号用明文号码，仅内存使用，禁止落盘。 */
     val phone: String,
     /** 权威盲索引，上报必须原样回带。 */
@@ -184,6 +205,7 @@ data class CallNoteResponse(val updated: Boolean = true)
 
 @Serializable
 data class CallRedialRequest(
+    val sourceSim: String? = null,
     val appVersion: String,
     val deviceId: String,
     val clientRequestId: String,
@@ -206,6 +228,8 @@ data class CallSessionDto(
     val callToken: String = "",
     val customerId: Long? = null,
     val salesId: Long = 0,
+    /** CH-50：本次呼叫使用的主卡/副卡号码。 */
+    val sourceSim: String? = null,
     val phoneHash: String = "",
     val direction: String = "",
     val dialAt: String = "",

@@ -28,6 +28,12 @@ export class CustomerController {
     return this.customers.pool(query);
   }
 
+  /** CH-51：全库客户所属行业去重列表（供 PC/APP 下拉筛选）。必须声明在 @Get(':id') 之前。 */
+  @Get('industries')
+  public industries(): Promise<{ readonly items: readonly string[] }> {
+    return this.customers.industries();
+  }
+
   @Get(':id')
   public detail(
     @Param('id', ParseIntPipe) id: number,

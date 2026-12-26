@@ -4,12 +4,13 @@
  */
 
 import { useCallback, useMemo, useState, type ReactElement } from 'react';
-import { Button, Card, Drawer, Input, List, Space, Table, Tag, Typography, message } from 'antd';
+import { Button, Card, Drawer, Input, List, Select, Space, Table, Tag, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { DEFAULT_PAGE_SIZE, tablePagination } from '../../utils/pagination';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   claimCustomer,
+  listIndustries,
   getCustomer,
   getTrajectory,
   type CustomerDetail,
@@ -49,8 +50,15 @@ export function PoolPage(): ReactElement {
 
   const handleWsEvent = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: ['pool'] });
+    void queryClient.invalidateQueries({ queryKey: ['industries'] });
   }, [queryClient]);
   useWsEvent(handleWsEvent);
+
+  /** CH-51：所属行业下拉选项（全库去重）。 */
+  const industriesQuery = useQuery({
+    queryKey: ['industries'],
+    queryFn: listIndustries,
+  });
 
   const query = useQuery({
     queryKey: ['pool', page, pageSize, nameFilter, addressFilter, industryFilter],
@@ -204,13 +212,19 @@ export function PoolPage(): ReactElement {
               setPage(1);
             }}
           />
-          <Input
+          <Select
+            showSearch
             allowClear
-            placeholder="所属行业模糊搜索"
+            placeholder="所属行业下拉选择"
             style={{ width: 180 }}
-            value={industryFilter}
-            onChange={(event): void => {
-              setIndustryFilter(event.target.value);
+            value={industryFilter || undefined}
+            filterOption={(input, option) => String(option?.value ?? '').includes(input)}
+            options={(industriesQuery.data?.items ?? []).map((item) => ({
+              value: item,
+              label: item,
+            }))}
+            onChange={(value): void => {
+              setIndustryFilter(value ?? '');
               setPage(1);
             }}
           />

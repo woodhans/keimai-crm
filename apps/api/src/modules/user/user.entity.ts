@@ -33,6 +33,10 @@ export class SysUserEntity {
   @Column({ type: 'varchar', length: 20, nullable: true })
   phone!: string | null;
 
+  /** CH-50：销售主卡/副卡号码，分号分隔，第 1 项为主卡，支持 2 个或多个。 */
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'sim_phones' })
+  simPhones!: string | null;
+
   @Column({ type: 'varchar', length: 16 })
   role!: Role;
 

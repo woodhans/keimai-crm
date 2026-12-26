@@ -98,6 +98,9 @@ export function UsersPage(): ReactElement {
           ...(typeof values['phone'] === 'string' && values['phone'].trim() !== ''
             ? { phone: values['phone'].trim() }
             : {}),
+          ...(typeof values['simPhones'] === 'string'
+            ? { simPhones: values['simPhones'].trim() }
+            : {}),
         });
       }
       return createUser({
@@ -110,6 +113,9 @@ export function UsersPage(): ReactElement {
           : {}),
         ...(typeof values['phone'] === 'string' && values['phone'].trim() !== ''
           ? { phone: values['phone'].trim() }
+          : {}),
+        ...(typeof values['simPhones'] === 'string'
+          ? { simPhones: values['simPhones'].trim() }
           : {}),
       });
     },
@@ -151,6 +157,7 @@ export function UsersPage(): ReactElement {
       role: user.role,
       supervisorId: user.supervisorId ?? undefined,
       phone: user.phone ?? undefined,
+      simPhones: user.simPhones ?? undefined,
     });
     setFormOpen(true);
   };
@@ -170,6 +177,24 @@ export function UsersPage(): ReactElement {
       width: 140,
       render: (v: string | null) =>
         v !== null && v !== '' ? maskAccount(v) : <Text type="secondary">未绑定</Text>,
+    },
+    {
+      title: '主卡 / 副卡',
+      dataIndex: 'simPhones',
+      width: 220,
+      render: (v: string | null) => {
+        if (v === null || v === '') return <Text type="secondary">未绑定</Text>;
+        const nums = v.split(';').filter(Boolean);
+        return (
+          <Space direction="vertical" size={0}>
+            {nums.map((num, index) => (
+              <Text key={`${num}-${index}`}>
+                {index === 0 ? '主卡' : `副卡${index}`}：{maskAccount(num)}
+              </Text>
+            ))}
+          </Space>
+        );
+      },
     },
     {
       title: '角色',
@@ -302,6 +327,19 @@ export function UsersPage(): ReactElement {
             rules={[{ pattern: /^1[3-9]\d{9}$/, message: '请输入正确的 11 位手机号' }]}
           >
             <Input maxLength={11} placeholder="选填，11 位手机号" />
+          </Form.Item>
+          <Form.Item
+            label="主卡 / 副卡号码"
+            name="simPhones"
+            extra="用于 APP 拨号时选择呼出卡；多个号码用分号分隔，第 1 个为主卡，可填纯数字或分号分隔的 11 位手机号"
+            rules={[
+              {
+                pattern: /^(|1[3-9]\d{9}(;1[3-9]\d{9})*)$/,
+                message: '格式不正确：多个 11 位手机号用英文分号分隔，第 1 个为主卡',
+              },
+            ]}
+          >
+            <Input maxLength={255} placeholder="例如 13800000001;13900000002" />
           </Form.Item>
           <Form.Item label="角色" name="role" rules={[{ required: true }]}>
             <Select

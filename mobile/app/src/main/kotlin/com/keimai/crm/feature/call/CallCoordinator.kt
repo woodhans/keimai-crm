@@ -95,22 +95,47 @@ class CallCoordinator @Inject constructor(
 
     // ---------------------------------------------------------------- 拨号
 
-    /** V2.3：可指定客户资料中的某个号码；不传时服务端使用首号。 */
+    /** V2.3：可指定客户资料中的某个号码；不传时服务端使用首号。CH-50：可传主卡/副卡来源。 */
     suspend fun dial(
         customerId: Long,
         customerName: String,
         phone: String? = null,
         phoneIndex: Int? = null,
+        sourceSim: String? = null,
     ): ApiResult<Unit> = mutex.withLock {
         if (active != null) {
             return@withLock ApiResult.BizError(ErrorCodes.VALIDATION_FAILED, "已有通话进行中")
         }
-        val issued = when (val result = calls.issueToken(customerId, phone, phoneIndex)) {
+        val issued = when (
+            val result = calls.issueToken(customerId, phone, phoneIndex, sourceSim)
+        ) {
             is ApiResult.Success -> result.data
             is ApiResult.BizError -> return@withLock result
             is ApiResult.NetworkError -> return@withLock result
         }
-        startCall(customerId, customerName, issued)
+        startCall(issued.customerId ?: customerId, customerName, issued)
+    }
+
+    /** CH-49：拨号键盘手动输入号码直拨，复用同一令牌签发与通话采集链路。 */
+    suspend fun dialManual(
+        phone: String,
+        sourceSim: String? = null,
+    ): ApiResult<Unit> = mutex.withLock {
+        if (active != null) {
+            return@withLock ApiResult.BizError(ErrorCodes.VALIDATION_FAILED, "已有通话进行中")
+        }
+        val cleaned = phone.trim().replace(Regex("[\\s-]"), "")
+        if (!Regex("^1[3-9]\\d{9}$").matches(cleaned)) {
+            return@withLock ApiResult.BizError(ErrorCodes.VALIDATION_FAILED, "请输入正确的 11 位手机号")
+        }
+        val issued = when (
+            val result = calls.issueToken(customerId = null, phone = cleaned, sourceSim = sourceSim)
+        ) {
+            is ApiResult.Success -> result.data
+            is ApiResult.BizError -> return@withLock result
+            is ApiResult.NetworkError -> return@withLock result
+        }
+        startCall(issued.customerId, cleaned, issued)
     }
 
     /** V2.3：通话记录续拨。历史记录无号码时服务端返回 NOT_FOUND。 */
@@ -118,6 +143,7 @@ class CallCoordinator @Inject constructor(
         callSessionId: Long,
         customerId: Long?,
         customerName: String,
+        sourceSim: String? = null,
     ): ApiResult<Unit> = mutex.withLock {
         if (active != null) {
             return@withLock ApiResult.BizError(ErrorCodes.VALIDATION_FAILED, "已有通话进行中")
@@ -125,17 +151,17 @@ class CallCoordinator @Inject constructor(
         if (customerId === null) {
             return@withLock ApiResult.BizError(ErrorCodes.NOT_FOUND, "历史通话无可用号码")
         }
-        val issued = when (val result = calls.redial(callSessionId)) {
+        val issued = when (val result = calls.redial(callSessionId, sourceSim)) {
             is ApiResult.Success -> result.data
             is ApiResult.BizError -> return@withLock result
             is ApiResult.NetworkError -> return@withLock result
         }
-        startCall(customerId, customerName, issued)
+        startCall(issued.customerId ?: customerId, customerName, issued)
     }
 
     /** 签发成功后启动拨号与采集；调用方必须持有 mutex。 */
     private suspend fun startCall(
-        customerId: Long,
+        customerId: Long?,
         customerName: String,
         issued: CallTokenResponse,
     ): ApiResult<Unit> {

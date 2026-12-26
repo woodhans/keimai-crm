@@ -13,6 +13,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -77,6 +81,9 @@ class CustomersViewModel @Inject constructor(
         val nameFilter: String = "",
         val addressFilter: String = "",
         val industryFilter: String = "",
+        /** CH-51：所属行业去重下拉选项。 */
+        val industries: List<String> = emptyList(),
+        val industryMenuExpanded: Boolean = false,
     ) {
         /** 总页数；无数据时至少 1 页。 */
         val totalPages: Int
@@ -92,6 +99,18 @@ class CustomersViewModel @Inject constructor(
 
     init {
         load(false, 1)
+        refreshIndustries()
+    }
+
+    /** CH-51：从 GET /customers/industries 拉取去重后的所属行业下拉列表。 */
+    fun refreshIndustries() {
+        viewModelScope.launch {
+            when (val result = repo.industries()) {
+                is ApiResult.Success -> _state.update { it.copy(industries = result.data.items) }
+                is ApiResult.BizError -> Unit
+                is ApiResult.NetworkError -> Unit
+            }
+        }
     }
 
     fun switchTab(pool: Boolean) {
@@ -100,7 +119,10 @@ class CustomersViewModel @Inject constructor(
         load(pool, 1)
     }
 
-    fun refresh() = load(_state.value.pool, _state.value.page)
+    fun refresh() {
+        load(_state.value.pool, _state.value.page)
+        refreshIndustries()
+    }
 
     /** 公共池翻页；边界由 UI 侧按钮 enabled 控制，这里再兜一层。 */
     fun goPage(page: Int) {
@@ -123,8 +145,12 @@ class CustomersViewModel @Inject constructor(
     }
 
     fun setIndustryFilter(value: String) {
-        _state.update { it.copy(industryFilter = value, page = 1) }
+        _state.update { it.copy(industryFilter = value, industryMenuExpanded = false, page = 1) }
         load(_state.value.pool, 1)
+    }
+
+    fun setIndustryMenuExpanded(expanded: Boolean) {
+        _state.update { it.copy(industryMenuExpanded = expanded) }
     }
 
     /** 抢领必须回传列表里的 version（乐观锁），否则服务端 40910。 */
@@ -184,6 +210,7 @@ class CustomersViewModel @Inject constructor(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomersScreen(
     onOpen: (Long) -> Unit,
@@ -229,13 +256,39 @@ fun CustomersScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
-                        value = state.industryFilter,
-                        onValueChange = viewModel::setIndustryFilter,
-                        label = { Text("所属行业") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    ExposedDropdownMenuBox(
+                        expanded = state.industryMenuExpanded,
+                        onExpandedChange = viewModel::setIndustryMenuExpanded,
+                    ) {
+                        OutlinedTextField(
+                            value = state.industryFilter,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("所属行业") },
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(
+                                    expanded = state.industryMenuExpanded,
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().menuAnchor(),
+                        )
+                        ExposedDropdownMenu(
+                            expanded = state.industryMenuExpanded,
+                            onDismissRequest = { viewModel.setIndustryMenuExpanded(false) },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("全部行业") },
+                                onClick = { viewModel.setIndustryFilter("") },
+                            )
+                            state.industries.forEach { industry ->
+                                DropdownMenuItem(
+                                    text = { Text(industry) },
+                                    onClick = { viewModel.setIndustryFilter(industry) },
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

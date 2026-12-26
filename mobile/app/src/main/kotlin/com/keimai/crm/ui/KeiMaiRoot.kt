@@ -15,17 +15,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,6 +48,7 @@ import com.keimai.crm.feature.auth.LoginScreen
 import com.keimai.crm.feature.call.CallPermissions
 import com.keimai.crm.feature.call.CallRecordsScreen
 import com.keimai.crm.feature.call.CallUiState
+import com.keimai.crm.feature.call.ManualDialScreen
 import com.keimai.crm.feature.customers.CustomerDetailScreen
 import com.keimai.crm.feature.customers.CustomersScreen
 import com.keimai.crm.feature.followup.FollowUpPrompt
@@ -57,7 +59,7 @@ import com.keimai.crm.ui.theme.DangerRed
 import com.keimai.crm.ui.theme.OkGreen
 
 /**
- * 根容器：未登录显示登录页，已登录进入三页签。
+ * 根容器：未登录显示登录页，已登录进入四页签（客户 / 拨号 / 通话 / 我的）。
  *
  * 通话状态条常驻顶部（拨号中 / 通话中 / 已记录 / 失败），与当前页签无关。
  */
@@ -67,9 +69,14 @@ fun KeiMaiRoot(app: AppViewModel = hiltViewModel()) {
     val callState by app.callState.collectAsState()
     val pending by app.pendingCount.collectAsState()
     val message by app.message.collectAsState()
+    val simChoice by app.pendingSimChoice.collectAsState()
     var followUpPrompt by remember { mutableStateOf<FollowUpPrompt?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
+
+    LaunchedEffect(session) {
+        if (session != null) app.refreshSimOptions()
+    }
 
     LaunchedEffect(Unit) {
         app.followUpPrompts.collect { prompt ->
@@ -111,6 +118,14 @@ fun KeiMaiRoot(app: AppViewModel = hiltViewModel()) {
         }
     }
 
+    simChoice?.let { choice ->
+        SimPickerDialog(
+            options = choice.options,
+            onConfirm = app::confirmSimChoice,
+            onDismiss = app::cancelSimChoice,
+        )
+    }
+
     followUpPrompt?.let { prompt ->
         AlertDialog(
             onDismissRequest = { followUpPrompt = null },
@@ -127,8 +142,57 @@ fun KeiMaiRoot(app: AppViewModel = hiltViewModel()) {
     }
 }
 
+/** CH-50：绑定 2 张及以上手机卡时，呼叫前选择主卡/副卡。 */
+@Composable
+private fun SimPickerDialog(
+    options: List<SimOption>,
+    onConfirm: (SimOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selected by remember(options) { mutableStateOf(options.firstOrNull()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("选择呼叫手机卡") },
+        text = {
+            Column {
+                Text(
+                    text = "该账号已绑定主卡/副卡，请选择本次呼叫使用的号码：",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                options.forEach { option ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selected == option,
+                            onClick = { selected = option },
+                        )
+                        Text(
+                            text = "${option.label}  ${option.phone}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { selected?.let(onConfirm) },
+                enabled = selected != null,
+            ) { Text("呼叫") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
 private enum class MainTab(val label: String) {
     CUSTOMERS("客户"),
+    DIAL("拨号"),
     CALLS("通话"),
     ME("我的"),
 }
@@ -139,6 +203,7 @@ private fun MainTabs(app: AppViewModel, pending: Int) {
     var selectedCustomerId by rememberSaveable { mutableStateOf<Long?>(null) }
     var callsRefresh by remember { mutableIntStateOf(0) }
     val callState by app.callState.collectAsState()
+    val simOptions by app.simOptions.collectAsState()
     val tab = MainTab.valueOf(tabName)
 
     // 一通电话采集完成后，让通话记录页重新拉一次（遵守零轮询）。
@@ -177,12 +242,37 @@ private fun MainTabs(app: AppViewModel, pending: Int) {
                         CustomerDetailScreen(
                             customerId = customerId,
                             onBack = { selectedCustomerId = null },
-                            onDial = { id, name, phone, index -> app.dial(id, name, phone, index) },
+                            onDial = { id, name, phone, index ->
+                                app.requestDial(
+                                    DialIntent.Customer(
+                                        customerId = id,
+                                        customerName = name,
+                                        phone = phone,
+                                        phoneIndex = index,
+                                    ),
+                                )
+                            },
                         )
                     }
                 }
 
-                MainTab.CALLS -> CallRecordsScreen(refreshTrigger = callsRefresh)
+                MainTab.DIAL -> ManualDialScreen(
+                    simOptions = simOptions,
+                    onCall = { app.requestDial(DialIntent.Manual(it)) },
+                )
+
+                MainTab.CALLS -> CallRecordsScreen(
+                    refreshTrigger = callsRefresh,
+                    onRedial = { row ->
+                        app.requestDial(
+                            DialIntent.Redial(
+                                callSessionId = row.id,
+                                customerId = row.customerId,
+                                customerName = "客户 ${row.customerId ?: "—"}",
+                            ),
+                        )
+                    },
+                )
 
                 MainTab.ME -> MeScreen(pending = pending)
             }
@@ -192,6 +282,7 @@ private fun MainTabs(app: AppViewModel, pending: Int) {
 
 private fun iconOf(tab: MainTab): ImageVector = when (tab) {
     MainTab.CUSTOMERS -> Icons.Default.List
+    MainTab.DIAL -> Icons.Default.Call
     MainTab.CALLS -> Icons.Default.Call
     MainTab.ME -> Icons.Default.Person
 }

@@ -166,6 +166,17 @@ export class CustomerService {
     };
   }
 
+  /** CH-51：全库客户所属行业去重列表（唯一性筛选、去空、按中文排序）。 */
+  public async industries(): Promise<{ readonly items: readonly string[] }> {
+    const rows = await this.customers
+      .createQueryBuilder('c')
+      .select('DISTINCT c.industry', 'industry')
+      .where('c.industry IS NOT NULL AND TRIM(c.industry) <> :empty', { empty: '' })
+      .orderBy('industry', 'ASC')
+      .getRawMany<{ industry: string }>();
+    return { items: rows.map((row) => row.industry).filter((v) => v !== null && v !== '') };
+  }
+
   /**
    * V2.2 导入：按「法定代表人 + 企业名称」upsert。
    * - 命中：全量覆盖导入字段（工商资料 / 多手机号 / 更多电话），不动 owner/status/version 等系统字段；

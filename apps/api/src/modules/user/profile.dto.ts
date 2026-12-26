@@ -46,6 +46,8 @@ export interface ProfileResponse {
   readonly account: string;
   readonly role: Role;
   readonly phone: string | null;
+  /** CH-50：主卡;副卡1;副卡2（供 APP 选卡呼叫）。 */
+  readonly simPhones: string | null;
   readonly status: number;
   readonly supervisorId: number | null;
   readonly supervisorName: string | null;

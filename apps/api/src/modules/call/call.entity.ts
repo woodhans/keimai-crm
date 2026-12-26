@@ -28,7 +28,12 @@ export class CallTokenLedgerEntity {
   callToken!: string;
 
   @Column({ type: 'bigint', name: 'sales_id' }) @Index('idx_sales_issued') salesId!: number;
-  @Column({ type: 'bigint', name: 'customer_id' }) @Index('idx_customer') customerId!: number;
+  /** CH-50：本次呼叫使用的销售主卡/副卡号码。 */
+  @Column({ type: 'varchar', length: 20, nullable: true, name: 'source_sim' })
+  sourceSim!: string | null;
+  /** CH-49：手动拨号无关联客户时为 NULL。 */
+  @Column({ type: 'bigint', nullable: true, name: 'customer_id' }) @Index('idx_customer') customerId!:
+    number | null;
   @Column({ type: 'char', length: 64, name: 'phone_hash' }) phoneHash!: string;
   @Column({ type: 'varchar', length: 64, name: 'sales_name_snapshot' }) salesNameSnapshot!: string;
   @Column({ type: 'int', name: 'threshold_snapshot_sec' }) thresholdSnapshotSec!: number;
@@ -64,6 +69,9 @@ export class CallSessionEntity {
   customerId!: number | null;
 
   @Column({ type: 'bigint', name: 'sales_id' }) @Index('idx_sales_month_valid') salesId!: number;
+  /** CH-50：本次呼叫使用的销售主卡/副卡号码。 */
+  @Column({ type: 'varchar', length: 20, nullable: true, name: 'source_sim' })
+  sourceSim!: string | null;
   @Column({ type: 'char', length: 64, name: 'phone_hash' }) phoneHash!: string;
   /** V2.3：实际拨打号码密文，供通话记录续拨；老记录为 null。 */
   @Column({ type: 'varbinary', length: 256, nullable: true, name: 'dialed_phone_enc' })

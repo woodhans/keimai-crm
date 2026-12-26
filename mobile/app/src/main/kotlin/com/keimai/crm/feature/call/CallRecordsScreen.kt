@@ -63,7 +63,6 @@ import javax.inject.Inject
 class CallRecordsViewModel @Inject constructor(
     private val repo: CallRepository,
     private val store: TokenStore,
-    private val coordinator: CallCoordinator,
     private val followUpBus: FollowUpPromptBus,
 ) : ViewModel() {
 
@@ -127,36 +126,6 @@ class CallRecordsViewModel @Inject constructor(
         }
     }
 
-    /** V2.3：通话记录续拨。 */
-    fun redial(row: CallSessionDto) {
-        viewModelScope.launch {
-            when (
-                val result = coordinator.redial(
-                    callSessionId = row.id,
-                    customerId = row.customerId,
-                    customerName = "客户 ${row.customerId ?: "—"}",
-                )
-            ) {
-                is ApiResult.Success -> _state.update { it.copy(notice = "正在重新拨打") }
-                is ApiResult.BizError -> {
-                    store.clearIfUnauthorized(result.code)
-                    _state.update {
-                        it.copy(
-                            notice =
-                                if (result.code == ErrorCodes.NOT_FOUND) {
-                                    "历史通话无可用号码"
-                                } else {
-                                    ErrorCodes.describe(result.code, result.message)
-                                },
-                        )
-                    }
-                }
-
-                is ApiResult.NetworkError -> _state.update { it.copy(notice = "网络异常，续拨失败") }
-            }
-        }
-    }
-
     /** 手动补登记：从通话记录发起，复用上报成功后的同一弹屏链路。 */
     fun register(row: CallSessionDto) {
         if (row.customerId === null) {
@@ -182,6 +151,7 @@ class CallRecordsViewModel @Inject constructor(
 @Composable
 fun CallRecordsScreen(
     refreshTrigger: Int,
+    onRedial: (CallSessionDto) -> Unit,
     viewModel: CallRecordsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -217,7 +187,7 @@ fun CallRecordsScreen(
                     CallRow(
                         row = row,
                         onSaveNote = { id, note -> viewModel.saveNote(id, note) },
-                        onRedial = { viewModel.redial(row) },
+                        onRedial = { onRedial(row) },
                         onRegister = { viewModel.register(row) },
                     )
                 }

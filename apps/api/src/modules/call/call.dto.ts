@@ -7,6 +7,7 @@ import {
   callRedialRequestSchema,
   callReportSchema,
   callTokenRequestSchema,
+  manualCallTokenRequestSchema,
   type CallNoteRequest,
   type CallRedialRequest,
   type CallReportRequest,
@@ -19,7 +20,10 @@ import {
 import { BizException } from '../../common/filters/biz.exception';
 
 export interface CallTokenQuery {
-  readonly customerId: number;
+  /** CH-49：手动拨号无关联客户时为 null。 */
+  readonly customerId: number | null;
+  /** CH-50：本次呼叫使用的销售主卡/副卡号码。 */
+  readonly sourceSim?: string;
   /** 兼容旧端可传；服务端以所选号码重新计算盲索引，签发时覆盖。 */
   readonly phoneHash?: string;
   /** V2.3：销售指定的被叫号码；不传时沿用第一个号码。 */
@@ -60,10 +64,21 @@ function stripNullFields(body: unknown): unknown {
 }
 
 export function parseTokenRequest(body: unknown): CallTokenQuery {
-  const parsed = callTokenRequestSchema.safeParse(stripNullFields(body));
+  const isManual =
+    body !== null &&
+    typeof body === 'object' &&
+    !Array.isArray(body) &&
+    (body as Record<string, unknown>).customerId === null;
+  const normalized = stripNullFields(body);
+  const parsed = isManual
+    ? manualCallTokenRequestSchema.safeParse(normalized)
+    : callTokenRequestSchema.safeParse(normalized);
   if (!parsed.success) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
   assertAppVersion((parsed.data as CallTokenRequest).appVersion);
-  return parsed.data as CallTokenQuery;
+  return {
+    ...(parsed.data as CallTokenQuery),
+    customerId: isManual ? null : (parsed.data as CallTokenQuery).customerId,
+  };
 }
 
 export interface ParsedReport {
@@ -106,6 +121,8 @@ export interface CallSessionListItem {
   readonly id: number;
   readonly customerId: number | null;
   readonly salesId: number;
+  /** CH-50：本次呼叫使用的销售主卡/副卡号码。 */
+  readonly sourceSim?: string | null;
   readonly direction: string;
   readonly dialAt: Date;
   readonly callDateMs: number;

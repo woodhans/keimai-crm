@@ -3,6 +3,7 @@ package com.keimai.crm.data.repo
 import com.keimai.crm.core.net.ApiResult
 import com.keimai.crm.core.net.ApiService
 import com.keimai.crm.core.net.LoginRequest
+import com.keimai.crm.core.net.ProfileDto
 import com.keimai.crm.core.net.SessionRefresher
 import com.keimai.crm.core.net.TokenStore
 import com.keimai.crm.core.net.callApi
@@ -34,6 +35,9 @@ class AuthRepository @Inject constructor(
             is ApiResult.NetworkError -> result
         }
     }
+
+    /** CH-50：拉取个人信息（含主卡/副卡绑定号码）。 */
+    suspend fun profile(): ApiResult<ProfileDto> = callApi { api.me() }
 
     /** 登出：服务端拉黑 tokenId；无论服务端是否成功，本地会话都要清。 */
     suspend fun logout(): ApiResult<Unit> {

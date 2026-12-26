@@ -104,6 +104,7 @@ export class ProfileService {
       account: row.account,
       role: row.role,
       phone: row.phone ?? null,
+      simPhones: row.simPhones ?? null,
       status: row.status,
       supervisorId: row.supervisorId ?? null,
       supervisorName,

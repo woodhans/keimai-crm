@@ -31,6 +31,7 @@ import {
   getCustomer,
   getTrajectory,
   importCustomers,
+  listIndustries,
   listCustomersPaged,
   recycleCustomer,
   type CustomerDetail,
@@ -73,8 +74,15 @@ export function CustomersPage(): ReactElement {
   /** 唯一刷新入口：WS 事件到达后令客户查询失效。 */
   const handleWsEvent = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: ['customers'] });
+    void queryClient.invalidateQueries({ queryKey: ['industries'] });
   }, [queryClient]);
   useWsEvent(handleWsEvent);
+
+  /** CH-51：所属行业下拉选项（全库去重）。 */
+  const industriesQuery = useQuery({
+    queryKey: ['industries'],
+    queryFn: listIndustries,
+  });
 
   const query = useQuery({
     queryKey: [
@@ -361,13 +369,19 @@ export function CustomersPage(): ReactElement {
               setPage(1);
             }}
           />
-          <Input
+          <Select
+            showSearch
             allowClear
-            placeholder="所属行业模糊搜索"
+            placeholder="所属行业下拉选择"
             style={{ width: 180 }}
-            value={industryFilter}
-            onChange={(event): void => {
-              setIndustryFilter(event.target.value);
+            value={industryFilter || undefined}
+            filterOption={(input, option) => String(option?.value ?? '').includes(input)}
+            options={(industriesQuery.data?.items ?? []).map((item) => ({
+              value: item,
+              label: item,
+            }))}
+            onChange={(value): void => {
+              setIndustryFilter(value ?? '');
               setPage(1);
             }}
           />

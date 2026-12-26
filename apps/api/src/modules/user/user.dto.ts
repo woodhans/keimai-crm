@@ -34,6 +34,13 @@ export class CreateUserRequest {
   @IsString()
   @Matches(/^1[3-9]\d{9}$/)
   public phone?: string;
+
+  /** CH-50：主卡;副卡1;副卡2（首个为主卡），空串表示解绑。 */
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  @Matches(/^(|1[3-9]\d{9}(;1[3-9]\d{9})*)$/, { message: '主副卡号码格式不正确，用分号分隔多个 11 位手机号' })
+  public simPhones?: string;
 }
 
 /** CH-26：用户列表查询（分页 + 筛选）。 */
@@ -83,6 +90,13 @@ export class UpdateUserRequest {
   @IsString()
   @Matches(/^1[3-9]\d{9}$/)
   public phone?: string;
+
+  /** CH-50：主卡;副卡1;副卡2（首个为主卡），空串表示解绑。 */
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  @Matches(/^(|1[3-9]\d{9}(;1[3-9]\d{9})*)$/, { message: '主副卡号码格式不正确，用分号分隔多个 11 位手机号' })
+  public simPhones?: string;
 }
 
 export interface UserListItem {
@@ -92,6 +106,8 @@ export interface UserListItem {
   readonly account: string;
   /** CH-29：手机号列表展示；未绑定为 null。 */
   readonly phone: string | null;
+  /** CH-50：主卡;副卡1;副卡2；未绑定为 null。 */
+  readonly simPhones: string | null;
   readonly role: Role;
   readonly status: number;
   readonly supervisorId: number | null;

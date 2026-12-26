@@ -412,3 +412,28 @@ describe('CH-48 客户资料列表明文手机号', () => {
     expect(logs.save).not.toHaveBeenCalled();
   });
 });
+
+describe('CH-51 所属行业去重列表', () => {
+  it('返回 DISTINCT 去重后的非空行业并按升序排列', async () => {
+    const { service } = makeService({});
+    const getRawMany = vi.fn().mockResolvedValue([
+      { industry: '汽修服务' },
+      { industry: '汽车服务' },
+    ]);
+    const qb = {
+      select: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
+      getRawMany,
+    };
+    (service as unknown as { customers: { createQueryBuilder: () => unknown } }).customers.createQueryBuilder =
+      () => qb;
+    const result = await service.industries();
+    expect(result.items).toEqual(['汽修服务', '汽车服务']);
+    expect(qb.select).toHaveBeenCalledWith('DISTINCT c.industry', 'industry');
+    expect(qb.where).toHaveBeenCalledWith(
+      'c.industry IS NOT NULL AND TRIM(c.industry) <> :empty',
+      { empty: '' },
+    );
+  });
+});

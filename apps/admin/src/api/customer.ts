@@ -110,6 +110,11 @@ export function listPoolPaged(query: CustomerListQuery): Promise<Paginated<Custo
   return apiGet<Paginated<CustomerListItem>>('/customers/pool', toQuery(query));
 }
 
+/** CH-51：全库所属行业去重列表（PC/APP 下拉选项单一来源）。 */
+export function listIndustries(): Promise<{ readonly items: readonly string[] }> {
+  return apiGet<{ readonly items: readonly string[] }>('/customers/industries');
+}
+
 export function getCustomer(id: number): Promise<CustomerDetail> {
   return apiGet<CustomerDetail>(`/customers/${id}`);
 }

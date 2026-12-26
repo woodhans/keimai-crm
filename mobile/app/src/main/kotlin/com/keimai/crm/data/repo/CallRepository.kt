@@ -30,15 +30,19 @@ class CallRepository @Inject constructor(
      * 而全局 Json 显式编码 null（上报 customerId=null 需要），故这里手工构造只含非空字段的请求体。
      */
     suspend fun issueToken(
-        customerId: Long,
+        customerId: Long?,
         phone: String? = null,
         phoneIndex: Int? = null,
+        sourceSim: String? = null,
     ): ApiResult<CallTokenResponse> = callApi {
         api.callToken(
             buildJsonObject {
+                // CH-49：手动拨号显式 customerId=null，后端走 manualCallTokenRequestSchema。
                 put("customerId", customerId)
                 phone?.let { put("phone", it) }
                 phoneIndex?.let { put("phoneIndex", it) }
+                // CH-50：主卡/副卡来源留痕，只有一个卡时也可下发。
+                sourceSim?.let { put("sourceSim", it) }
                 put("appVersion", AppConfig.appVersion)
                 put("deviceId", store.deviceId)
                 put("clientRequestId", UUID.randomUUID().toString())
@@ -55,10 +59,14 @@ class CallRepository @Inject constructor(
     }
 
     /** V2.3：历史通话续拨，服务端重新签发一次性号码。 */
-    suspend fun redial(callSessionId: Long): ApiResult<CallTokenResponse> = callApi {
+    suspend fun redial(
+        callSessionId: Long,
+        sourceSim: String? = null,
+    ): ApiResult<CallTokenResponse> = callApi {
         api.redialCall(
             callSessionId,
             CallRedialRequest(
+                sourceSim = sourceSim,
                 appVersion = AppConfig.appVersion,
                 deviceId = store.deviceId,
                 clientRequestId = UUID.randomUUID().toString(),

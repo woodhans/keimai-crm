@@ -16,7 +16,8 @@ import androidx.room.PrimaryKey
 data class OpenCallSessionEntity(
     @PrimaryKey
     @ColumnInfo(name = "client_request_id") val clientRequestId: String,
-    @ColumnInfo(name = "customer_id") val customerId: Long,
+    /** CH-49：手动拨号未命中已有客户时为 null。 */
+    @ColumnInfo(name = "customer_id") val customerId: Long?,
     @ColumnInfo(name = "customer_name") val customerName: String,
     @ColumnInfo(name = "call_token") val callToken: String,
     @ColumnInfo(name = "phone_hash") val phoneHash: String,

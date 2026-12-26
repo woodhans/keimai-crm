@@ -28,6 +28,10 @@ interface ApiService {
     @GET("auth/nonce")
     suspend fun nonce(): ApiEnvelope<NonceResponse>
 
+    /** CH-50：个人信息（含主卡/副卡 simPhones）。 */
+    @GET("me")
+    suspend fun me(): ApiEnvelope<ProfileDto>
+
     // ---------------------------------------------------------------- 客户
 
     @GET("customers")
@@ -40,6 +44,10 @@ interface ApiService {
         @Query("registeredAddress") registeredAddress: String? = null,
         @Query("industry") industry: String? = null,
     ): ApiEnvelope<CustomerPageDto>
+
+    /** CH-51：所属行业去重下拉列表。 */
+    @GET("customers/industries")
+    suspend fun industries(): ApiEnvelope<IndustryListDto>
 
     @GET("customers/pool")
     suspend fun pool(

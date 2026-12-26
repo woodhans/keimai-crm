@@ -13,7 +13,8 @@ import javax.inject.Singleton
 
 @Database(
     entities = [PendingReportEntity::class, OpenCallSessionEntity::class],
-    version = 1,
+    // v2：CH-49 open_call_session.customer_id 可为 NULL（手动拨号）；表为短期可重建数据。
+    version = 2,
     // 队列与在途会话都是可重建的短期数据，不导出 schema。
     exportSchema = false,
 )

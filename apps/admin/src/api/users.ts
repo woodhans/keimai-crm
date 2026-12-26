@@ -9,6 +9,8 @@ export interface UserItem {
   readonly account: string;
   /** CH-29：手机号；未绑定为 null。 */
   readonly phone: string | null;
+  /** CH-50：主卡;副卡1;副卡2；未绑定为 null。 */
+  readonly simPhones: string | null;
   readonly role: 'ADMIN' | 'SUPERVISOR' | 'SALES';
   readonly status: number;
   readonly supervisorId: number | null;
@@ -36,6 +38,7 @@ export interface CreateUserInput {
   readonly role: 'SUPERVISOR' | 'SALES';
   readonly supervisorId?: number;
   readonly phone?: string;
+  readonly simPhones?: string;
 }
 
 export interface UpdateUserInput {
@@ -44,6 +47,7 @@ export interface UpdateUserInput {
   readonly supervisorId?: number | null;
   readonly status?: number;
   readonly phone?: string;
+  readonly simPhones?: string;
 }
 
 export function listUsers(params: UserListParams): Promise<Paginated<UserItem>> {

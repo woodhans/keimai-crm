@@ -73,57 +73,72 @@ export class CallTokenService {
 
   /** 签发一次性令牌；阈值快照来自当前生效配置，签发后不再随配置变化。 */
   public async issue(input: CallTokenQuery, user: AuthenticatedUser): Promise<CallTokenResponse> {
-    const customer = await this.customers.findOne({ where: { id: input.customerId } });
-    if (customer === null) throw new BizException(ERROR_CODE.NOT_FOUND);
-    if (customer.ownerId !== user.id && user.role !== ROLE.ADMIN && user.role !== ROLE.SUPERVISOR) {
-      throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
+    let customerId: number | null;
+    let phone: string;
+    let phoneHash: string;
+
+    if (input.customerId === null) {
+      // CH-49：APP 拨号键盘手动输入，schema 已校验 11 位手机号；按盲索引反查是否已有客户。
+      phone = input.phone ?? '';
+      phoneHash = this.blind.blindIndex(phone);
+      const matched = await this.customers.findOne({ where: { phoneHash } });
+      customerId = matched?.id ?? null;
+    } else {
+      const customer = await this.customers.findOne({ where: { id: input.customerId } });
+      if (customer === null) throw new BizException(ERROR_CODE.NOT_FOUND);
+      if (customer.ownerId !== user.id && user.role !== ROLE.ADMIN && user.role !== ROLE.SUPERVISOR) {
+        throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
+      }
+      customerId = customer.id;
+
+      // V2.3：销售可指定号码；号码必须来自该客户的手机号/更多电话集合，盲索引按所选号码重算。
+      let groups: { readonly mobile: readonly string[]; readonly more: readonly string[] };
+      try {
+        groups = this.resolvePhoneGroups(customer);
+      } catch {
+        throw new BizException(ERROR_CODE.INTERNAL_ERROR);
+      }
+      const first = groups.mobile[0] ?? groups.more[0];
+      if (first === undefined) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+      phone = first;
+      if (input.phoneIndex !== undefined) {
+        const indexed = groups.mobile[input.phoneIndex - 1];
+        if (indexed === undefined) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+        phone = indexed;
+      } else if (input.phone?.trim() !== undefined && input.phone.trim() !== '') {
+        const requested = input.phone.trim();
+        const normalize = (value: string): string => value.replace(/[\s-]/g, '');
+        const allCandidates = [...groups.mobile, ...groups.more];
+        const matched = allCandidates.find(
+          (candidate) => candidate === requested || normalize(candidate) === normalize(requested),
+        );
+        if (matched !== undefined) {
+          phone = matched;
+        } else if (requested.includes('*')) {
+          // 兼容旧版 APP（build7 及以前）把脱敏串当真实号码回传：
+          const maskedMatch = allCandidates.find(
+            (candidate) => AesGcmService.mask(candidate) === requested,
+          );
+          if (maskedMatch === undefined) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+          phone = maskedMatch;
+        } else {
+          throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+        }
+      }
+      phoneHash = this.blind.blindIndex(phone);
     }
 
-    // V2.3：销售可指定号码；号码必须来自该客户的手机号/更多电话集合，盲索引按所选号码重算。
-    let groups: { readonly mobile: readonly string[]; readonly more: readonly string[] };
-    try {
-      groups = this.resolvePhoneGroups(customer);
-    } catch {
-      throw new BizException(ERROR_CODE.INTERNAL_ERROR);
-    }
-    const first = groups.mobile[0] ?? groups.more[0];
-    if (first === undefined) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
-    let phone = first;
-    if (input.phoneIndex !== undefined) {
-      const indexed = groups.mobile[input.phoneIndex - 1];
-      if (indexed === undefined) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
-      phone = indexed;
-    } else if (input.phone?.trim() !== undefined && input.phone.trim() !== '') {
-      const requested = input.phone.trim();
-      const normalize = (value: string): string => value.replace(/[\s-]/g, '');
-      const allCandidates = [...groups.mobile, ...groups.more];
-      const matched = allCandidates.find(
-        (candidate) => candidate === requested || normalize(candidate) === normalize(requested),
-      );
-      if (matched !== undefined) {
-        phone = matched;
-      } else if (requested.includes('*')) {
-        // 兼容旧版 APP（build7 及以前）把脱敏串当真实号码回传：
-        // 按 AesGcmService.mask 的口径（前3后4 + 星号）反查真实号码，避免误判 42201。
-        const maskedMatch = allCandidates.find(
-          (candidate) => AesGcmService.mask(candidate) === requested,
-        );
-        if (maskedMatch === undefined) throw new BizException(ERROR_CODE.VALIDATION_FAILED);
-        phone = maskedMatch;
-      } else {
-        throw new BizException(ERROR_CODE.VALIDATION_FAILED);
-      }
-    }
-    const phoneHash = this.blind.blindIndex(phone);
-    await this.audit(user.id, 'CALL_TOKEN_ISSUE_PLAIN_PHONE', input.customerId, {
-      customerId: input.customerId,
+    await this.audit(user.id, 'CALL_TOKEN_ISSUE_PLAIN_PHONE', customerId, {
+      customerId,
       deviceId: input.deviceId,
       appVersion: input.appVersion,
       clientRequestId: input.clientRequestId,
       phoneMask: AesGcmService.mask(phone),
+      sourceSim: input.sourceSim ?? null,
+      manualDial: input.customerId === null,
     });
 
-    const effective = await this.thresholds.effectiveForToken(input.customerId);
+    const effective = await this.thresholds.effectiveForToken(customerId);
     const issuedAt = new Date();
     const ttlSec = configNumber(CONFIG_KEYS.TOKEN_TTL_SEC) || 300;
     const retainDays = configNumber(CONFIG_KEYS.TOKEN_SNAPSHOT_RETENTION_DAYS) || 30;
@@ -132,7 +147,8 @@ export class CallTokenService {
     const row = this.tokens.create({
       callToken,
       salesId: user.id,
-      customerId: input.customerId,
+      sourceSim: input.sourceSim ?? null,
+      customerId,
       phoneHash,
       salesNameSnapshot: user.account,
       thresholdSnapshotSec: effective.sec,
@@ -150,6 +166,7 @@ export class CallTokenService {
 
     return {
       callToken,
+      customerId,
       phone,
       phoneHash,
       thresholdSnapshotSec: effective.sec,

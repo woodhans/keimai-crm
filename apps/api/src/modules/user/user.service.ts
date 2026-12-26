@@ -89,6 +89,7 @@ export class UserService {
       role: Role;
       supervisorId?: number;
       phone?: string;
+      simPhones?: string;
     },
     operatorId: number,
   ): Promise<UserListItem> {
@@ -104,6 +105,7 @@ export class UserService {
     row.supervisorId = input.supervisorId ?? null;
     // CH-29：新增账号可同时落手机号。
     row.phone = input.phone ?? null;
+    row.simPhones = input.simPhones?.trim() || null;
     const saved = await this.users.save(row);
     await this.audit(operatorId, 'USER_CREATED', saved.id, {
       userId: saved.id,
@@ -172,6 +174,7 @@ export class UserService {
       name: row.name,
       account: row.account,
       phone: row.phone ?? null,
+      simPhones: row.simPhones ?? null,
       role: row.role,
       status: row.status,
       supervisorId: row.supervisorId ?? null,
@@ -204,6 +207,7 @@ export class UserService {
     if (patch.name !== undefined) user.name = patch.name;
     // CH-29：管理员/主管可在用户管理页维护手机号。
     if (patch.phone !== undefined) user.phone = patch.phone;
+    if (patch.simPhones !== undefined) user.simPhones = patch.simPhones.trim() || null;
     if (patch.role !== undefined) user.role = patch.role;
     if (patch.supervisorId !== undefined) user.supervisorId = patch.supervisorId;
     if (patch.status !== undefined) user.status = patch.status;

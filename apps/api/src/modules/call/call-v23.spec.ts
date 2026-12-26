@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ROLE } from '@keimai/shared';
 import { CallTokenService } from './call-token.service';
 import { CallReportService, toCallSessionListItem } from './call-report.service';
-import { parseTokenRequest } from './call.dto';
+import { parseRedialRequest, parseTokenRequest } from './call.dto';
+import { belongMonthOf } from './call-judge.domain';
 import { BizException } from '../../common/filters/biz.exception';
 import { CallSessionEntity } from './call.entity';
 import { CustomerEntity } from '../customer/customer.entity';
@@ -232,5 +233,183 @@ describe('CH-47 显式 null 字段兼容', () => {
       deviceId: 'd1',
       clientRequestId: 'c1',
     });
+  });
+
+  it('CH-49 手动拨号：customerId=null + 合法手机号 + sourceSim', () => {
+    expect(
+      parseTokenRequest({
+        customerId: null,
+        phone: '13800000001',
+        sourceSim: '13900000002',
+        appVersion: '2.1.0',
+        deviceId: 'd1',
+        clientRequestId: 'c1',
+      }),
+    ).toEqual({
+      customerId: null,
+      phone: '13800000001',
+      sourceSim: '13900000002',
+      appVersion: '2.1.0',
+      deviceId: 'd1',
+      clientRequestId: 'c1',
+    });
+  });
+
+  it('CH-49 手动拨号拒绝非法手机号', () => {
+    expect(() =>
+      parseTokenRequest({
+        customerId: null,
+        phone: '12345',
+        appVersion: '2.1.0',
+        deviceId: 'd1',
+        clientRequestId: 'c1',
+      }),
+    ).toThrow(BizException);
+  });
+});
+
+describe('CH-49/50 手动拨号与来源卡留痕', () => {
+  function makeManualService(matchedCustomerId: number | null) {
+    const tokens = { create: vi.fn((v: unknown) => v), save: vi.fn() };
+    const customers = {
+      findOne: vi.fn().mockResolvedValue(
+        matchedCustomerId === null ? null : { id: matchedCustomerId, ownerId: 11 },
+      ),
+    };
+    const logs = { save: vi.fn() };
+    const thresholds = {
+      effectiveForToken: vi.fn().mockResolvedValue({ sec: 30, level: 'L1', configId: 1 }),
+    };
+    const blind = { blindIndex: vi.fn((v: string) => `hash:${v}`) };
+    const service = new CallTokenService(
+      tokens as never,
+      customers as never,
+      logs as never,
+      thresholds as never,
+      { decrypt: vi.fn(), encrypt: vi.fn(), mask: vi.fn((v: string) => v) } as never,
+      blind as never,
+    );
+    return { service, tokens, logs, thresholds };
+  }
+
+  const input = {
+    customerId: null,
+    phone: '13800000001',
+    sourceSim: '13900000002',
+    appVersion: '2.1.0',
+    deviceId: 'd1',
+    clientRequestId: 'c1',
+  };
+
+  it('号码未命中客户时 customerId=null 签发，并记录 sourceSim', async () => {
+    const { service, tokens, logs, thresholds } = makeManualService(null);
+    const result = await service.issue(input, actor(11, ROLE.SALES));
+    expect(result.phone).toBe('13800000001');
+    expect(result.phoneHash).toBe('hash:13800000001');
+    expect(tokens.create).toHaveBeenCalledWith(
+      expect.objectContaining({ customerId: null, sourceSim: '13900000002' }),
+    );
+    expect(logs.save).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: expect.objectContaining({ manualDial: true, sourceSim: '13900000002' }) }),
+    );
+    expect(thresholds.effectiveForToken).toHaveBeenCalledWith(null);
+  });
+
+  it('号码盲索引命中已有客户时自动关联 customerId 并回传', async () => {
+    const { service, tokens } = makeManualService(42);
+    const result = await service.issue(input, actor(11, ROLE.SALES));
+    expect(result.customerId).toBe(42);
+    expect(tokens.create).toHaveBeenCalledWith(expect.objectContaining({ customerId: 42 }));
+  });
+
+  it('CH-50 续拨请求可携带 sourceSim', () => {
+    expect(
+      parseRedialRequest({
+        sourceSim: '13900000002',
+        appVersion: '2.1.0',
+        deviceId: 'd1',
+        clientRequestId: 'c1',
+      }),
+    ).toMatchObject({ sourceSim: '13900000002' });
+  });
+});
+
+describe('CH-49/50 手动拨号上报以令牌 customerId 为准', () => {
+  it('令牌命中客户时，旧端回传 customerId=null 也按令牌归属并计入绩效', async () => {
+    const issuedAt = new Date();
+    const callDateMs = issuedAt.getTime();
+    const sessions = {
+      findOne: vi.fn().mockResolvedValue(null),
+      create: vi.fn((v: unknown) => v),
+      save: vi.fn((v: unknown) => Promise.resolve(v)),
+    };
+    const tokens = {
+      findOne: vi.fn().mockResolvedValue({
+        callToken: 't1',
+        status: 'ISSUED',
+        salesId: 11,
+        activeExpiresAt: new Date(callDateMs + 60_000),
+        phoneHash: 'hash:13800000001',
+        thresholdSnapshotSec: 30,
+        thresholdLevel: 'L2',
+        issuedAt,
+        customerId: 42,
+        sourceSim: '13900000002',
+      }),
+      save: vi.fn(),
+    };
+    const customers = { count: vi.fn().mockResolvedValue(1) };
+    const users = { find: vi.fn().mockResolvedValue([]) };
+    const aes = { encrypt: vi.fn((v: string) => `enc:${v}`), decrypt: vi.fn((v: string) => v) };
+    const blind = { blindIndex: vi.fn((v: string) => `hash:${v}`) };
+    const service = new CallReportService(
+      tokens as never,
+      sessions as never,
+      customers as never,
+      users as never,
+      aes as never,
+      blind as never,
+    );
+
+    const result = await service.report(
+      {
+        callToken: 't1',
+        salesId: 11,
+        customerId: null,
+        phoneHash: 'hash:13800000001',
+        callDateMs,
+        durationSec: 45,
+        direction: 'OUTGOING',
+        dataSource: 'CALLLOG_ANDROID',
+        deviceId: 'd1',
+        offline: false,
+        dialAt: issuedAt.toISOString(),
+        belongMonth: belongMonthOf(callDateMs),
+        thresholdSnapshotSec: 30,
+        thresholdLevel: 'L2',
+        thresholdIssuedAt: issuedAt.toISOString(),
+        confidence: 'HIGH',
+        reviewStatus: 'NONE',
+        queueType: 'NORMAL',
+        reasonCode: null,
+        isCountedPerformance: false,
+        dedupKey: 'dk1',
+        checksum: '0'.repeat(64),
+        dialedPhone: '13800000001',
+        reportedAt: issuedAt.toISOString(),
+        appVersion: '2.1.0',
+        clientRequestId: 'c1',
+      } as never,
+      actor(11, ROLE.SALES),
+    );
+
+    expect(sessions.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customerId: 42,
+        ownershipValid: 1,
+        sourceSim: '13900000002',
+      }),
+    );
+    expect(result.isValid).toBe(true);
   });
 });

@@ -47,6 +47,7 @@ export function toCallSessionListItem(row: CallSessionEntity): CallSessionListIt
     id: row.id,
     customerId: row.customerId,
     salesId: row.salesId,
+    sourceSim: row.sourceSim ?? null,
     direction: row.direction,
     dialAt: row.dialAt,
     callDateMs: row.callDateMs,
@@ -137,11 +138,13 @@ export class CallReportService {
     }
 
     // 5) 一次性判定：用台账快照，不用当前阈值配置（改阈值历史零回溯）。
+    // CH-49：手动拨号命中已有客户时以令牌上的权威 customerId 为准，旧端回传 null 也能正确归属。
+    const effectiveCustomerId = token.customerId ?? payload.customerId;
     const ownershipValid =
-      payload.customerId === null
+      effectiveCustomerId === null
         ? false
         : (await this.customers.count({
-            where: { id: payload.customerId, ownerId: token.salesId },
+            where: { id: effectiveCustomerId, ownerId: token.salesId },
           })) > 0;
     const judged = judgeCall({
       durationSec: payload.durationSec,
@@ -156,8 +159,9 @@ export class CallReportService {
     const dialAt = new Date(payload.callDateMs);
     const row = this.sessions.create({
       callToken: token.callToken,
-      customerId: payload.customerId,
+      customerId: effectiveCustomerId,
       salesId: token.salesId,
+      sourceSim: token.sourceSim ?? null,
       phoneHash: payload.phoneHash,
       dialedPhoneEnc:
         dialedPhone === '' ? null : Buffer.from(this.aes.encrypt(dialedPhone), 'utf8'),
