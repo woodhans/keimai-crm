@@ -4,7 +4,7 @@
  * 刷新唯一入口 useWsEvent（零周期轮询）。
  */
 
-import { useCallback, useState, type ReactElement } from 'react';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import {
   Button,
   Card,
@@ -29,14 +29,23 @@ import {
   FOLLOW_UP_BIZ_TAG_MIN_COUNT,
   FOLLOW_UP_SUMMARY_MIN_LENGTH,
   INTENTION,
+  ROLE,
   VALUE_TYPE,
   type Intention,
 } from '@keimai/shared';
-import { listCalls, type CallSessionItem } from '../../api/calls';
+import { listCalls, listCallStats, type CallListQuery, type CallSessionItem } from '../../api/calls';
 import { createFollowUp, listFollowUpsPaged, type FollowUpItem } from '../../api/followup';
 import { listDictionary, type TagAttachment, type TagDictionaryItem } from '../../api/tag';
+import { listUsers } from '../../api/users';
 import { BizError } from '../../api/client';
 import { useWsEvent } from '../../hooks/useWsEvent';
+import { useAuthStore } from '../../stores/auth';
+import {
+  salesFilterOptions,
+  timeRangeOf,
+  TIME_RANGE_OPTIONS,
+  type TimeRangePreset,
+} from './callFilters';
 
 const { Paragraph, Text } = Typography;
 
@@ -52,7 +61,14 @@ interface FollowUpFormValues {
 
 const callColumns: ColumnsType<CallSessionItem> = [
   { title: 'ID', dataIndex: 'id', key: 'id', width: 80 },
-  { title: '销售 ID', dataIndex: 'salesId', key: 'salesId', width: 90 },
+  {
+    title: '业务员',
+    dataIndex: 'salesId',
+    key: 'salesId',
+    width: 150,
+    render: (value: number, row: CallSessionItem) =>
+      row.salesName ? `${row.salesName}（#${value}）` : `#${value}`,
+  },
   { title: '客户 ID', dataIndex: 'customerId', key: 'customerId', width: 90 },
   {
     title: '拨打时间',
@@ -132,11 +148,15 @@ const followUpColumns: ColumnsType<FollowUpItem> = [
 
 export function CommunicationsPage(): ReactElement {
   const queryClient = useQueryClient();
+  const role = useAuthStore((state) => state.role);
+  const currentUserId = useAuthStore((state) => state.user?.id ?? null);
   const [form] = Form.useForm<FollowUpFormValues>();
   const [formOpen, setFormOpen] = useState<boolean>(false);
   const [supplementMode, setSupplementMode] = useState<boolean>(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const [timeRange, setTimeRange] = useState<TimeRangePreset | undefined>(undefined);
+  const [salesId, setSalesId] = useState<number | undefined>(undefined);
 
   const handleWsEvent = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: ['follow-ups'] });
@@ -144,7 +164,33 @@ export function CommunicationsPage(): ReactElement {
   }, [queryClient]);
   useWsEvent(handleWsEvent);
 
-  const callsQuery = useQuery({ queryKey: ['calls'], queryFn: () => listCalls(200) });
+  /** CH-54：时间范围 + 业务员筛选，列表与统计共用同一条件。 */
+  const callFilter = useMemo<CallListQuery>(() => {
+    const range = timeRangeOf(timeRange);
+    return {
+      ...(salesId !== undefined ? { salesId } : {}),
+      ...(range ?? {}),
+    };
+  }, [timeRange, salesId]);
+
+  const callsQuery = useQuery({
+    queryKey: ['calls', callFilter],
+    queryFn: () => listCalls(callFilter),
+  });
+  const statsQuery = useQuery({
+    queryKey: ['calls', 'stats', callFilter],
+    queryFn: () => listCallStats(callFilter),
+  });
+  const usersQuery = useQuery({
+    queryKey: ['users-options'],
+    queryFn: () => listUsers({ page: 1, pageSize: 200, status: 1 }),
+    enabled: role === ROLE.ADMIN || role === ROLE.SUPERVISOR,
+  });
+  const salesOptions = useMemo(
+    () => salesFilterOptions(usersQuery.data?.items ?? [], role, currentUserId),
+    [usersQuery.data, role, currentUserId],
+  );
+  const stats = statsQuery.data ?? { total: 0, valid: 0, invalid: 0 };
   const followUpsQuery = useQuery({
     queryKey: ['follow-ups', page, pageSize],
     queryFn: () => listFollowUpsPaged({}, page, pageSize),
@@ -213,14 +259,51 @@ export function CommunicationsPage(): ReactElement {
             key: 'calls',
             label: '通话',
             children: (
-              <Table<CallSessionItem>
-                rowKey="id"
-                columns={callColumns}
-                dataSource={[...(callsQuery.data ?? [])]}
-                loading={callsQuery.isLoading}
-                pagination={{ pageSize: 20, showSizeChanger: false }}
-                size="small"
-              />
+              <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+                <Space wrap>
+                  <Select<TimeRangePreset>
+                    allowClear
+                    placeholder="时间范围（全部）"
+                    style={{ width: 160 }}
+                    value={timeRange}
+                    options={[...TIME_RANGE_OPTIONS]}
+                    onChange={(value): void => setTimeRange(value)}
+                  />
+                  <Select<number>
+                    allowClear
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder="业务员姓名（全部）"
+                    style={{ width: 200 }}
+                    value={salesId}
+                    disabled={salesOptions.length === 0}
+                    loading={usersQuery.isLoading}
+                    options={[...salesOptions]}
+                    onChange={(value): void => setSalesId(value)}
+                  />
+                  {(timeRange !== undefined || salesId !== undefined) && (
+                    <Button
+                      onClick={(): void => {
+                        setTimeRange(undefined);
+                        setSalesId(undefined);
+                      }}
+                    >
+                      清空筛选
+                    </Button>
+                  )}
+                </Space>
+                <Table<CallSessionItem>
+                  rowKey="id"
+                  columns={callColumns}
+                  dataSource={[...(callsQuery.data ?? [])]}
+                  loading={callsQuery.isLoading}
+                  pagination={{ pageSize: 20, showSizeChanger: false }}
+                  size="small"
+                />
+                <Text strong>
+                  总共 {stats.total} 通电话，有效沟通 {stats.valid} 通，无效沟通 {stats.invalid} 通
+                </Text>
+              </Space>
             ),
           },
           {

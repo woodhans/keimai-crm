@@ -38,19 +38,62 @@ export class CallController {
     @Query('customerId') customerId: string | undefined,
     @Query('belongMonth') belongMonth: string | undefined,
     @Query('isValid') isValid: string | undefined,
+    @Query('fromMs') fromMs: string | undefined,
+    @Query('toMs') toMs: string | undefined,
     @Query('limit') limit: string | undefined,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<unknown> {
-    return this.reports.list(
-      {
-        salesId: salesId === undefined ? undefined : Number(salesId),
-        customerId: customerId === undefined ? undefined : Number(customerId),
-        belongMonth,
-        isValid: isValid === undefined ? undefined : Number(isValid),
-        limit: limit === undefined ? undefined : Number(limit),
-      },
-      user,
-    );
+    return this.reports.list(this.parseListQuery({
+      salesId,
+      customerId,
+      belongMonth,
+      isValid,
+      fromMs,
+      toMs,
+      limit,
+    }), user);
+  }
+
+  /** CH-54：沟通记录统计（与列表同源筛选与数据范围）。必须声明在 @Get(':id') 之前。 */
+  @Get('stats')
+  @RequireRoles(ROLE.SALES, ROLE.SUPERVISOR, ROLE.ADMIN)
+  public stats(
+    @Query('salesId') salesId: string | undefined,
+    @Query('fromMs') fromMs: string | undefined,
+    @Query('toMs') toMs: string | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<unknown> {
+    return this.reports.stats(this.parseListQuery({ salesId, fromMs, toMs }), user);
+  }
+
+  private parseListQuery(raw: {
+    salesId?: string;
+    customerId?: string;
+    belongMonth?: string;
+    isValid?: string;
+    fromMs?: string;
+    toMs?: string;
+    limit?: string;
+  }): {
+    salesId?: number;
+    customerId?: number;
+    belongMonth?: string;
+    isValid?: number;
+    fromMs?: number;
+    toMs?: number;
+    limit?: number;
+  } {
+    const num = (value: string | undefined): number | undefined =>
+      value === undefined || value.trim() === '' ? undefined : Number(value);
+    return {
+      salesId: num(raw.salesId),
+      customerId: num(raw.customerId),
+      belongMonth: raw.belongMonth,
+      isValid: num(raw.isValid),
+      fromMs: num(raw.fromMs),
+      toMs: num(raw.toMs),
+      limit: num(raw.limit),
+    };
   }
 
   @Get(':id')

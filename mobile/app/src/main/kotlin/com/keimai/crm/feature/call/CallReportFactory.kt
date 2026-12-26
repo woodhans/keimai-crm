@@ -96,4 +96,13 @@ object CallReportFactory {
     const val CONFIDENCE_HIGH = "HIGH"
     const val CONFIDENCE_MEDIUM = "MEDIUM"
     const val CONFIDENCE_LOW = "LOW"
+
+    /** CH-54：未采集到 CallLog / 自计时时的 0 秒呼出兜底，保证沟通记录留痕。 */
+    fun fallbackUnconnected(nowMs: Long): CollectedCall = CollectedCall(
+        callDateMs = nowMs,
+        durationSec = 0,
+        direction = DIRECTION_OUTGOING,
+        dataSource = SOURCE_APP_TIMER,
+        confidence = CONFIDENCE_LOW,
+    )
 }

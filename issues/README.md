@@ -16,10 +16,11 @@
 | 010 | APP 我的客户多号码呼叫按钮拆分与通话备注 | 中（功能缺口） | **CLOSED**（2026-12-15 / CH-39） | `mobile/.../CustomerDetailScreen.kt`、`apps/api/src/modules/call/*` |
 | 011 | APP 公共池筛选条件与 PC 后台对齐 | 低（一致性） | **CLOSED**（2026-12-15 / CH-39） | `mobile/.../CustomersScreen.kt`、`apps/admin/src/pages/pool/index.tsx` |
 | 012 | 通话记录支持继续拨打与备注留存 | 高（业务闭环） | **CLOSED**（2026-12-15 / CH-39） | `mobile/.../CallRecordsScreen.kt`、`apps/api/src/modules/call/call-report.service.ts` |
-| 013 | WebSocket 连接鉴权缺失 | 中（安全） | OPEN | `apps/api/src/modules/**/gateway*`、`apps/admin/src/hooks/useWsEvent.ts` |
+| 013 | WebSocket 连接鉴权缺失 | 中（安全） | **CLOSED**（2026-12-26 / CH-52） | `apps/api/src/common/guards/jwt-auth.guard.ts`、`apps/api/src/modules/websocket/events.gateway.ts` |
 | 014 | 复跑 C1~C8 全量校验并回传结果 | 中（流程） | OPEN | `tests/verify_m1.py`、`tests/verify_m1_runtime.py` |
 | 015 | APP 缺少「有效沟通登记」入口 | 中（PRD 未落地） | **CLOSED**（2026-12-16 / CH-40） | `mobile/.../feature/followup/`、`ReportUploadWorker.kt` |
 | 016 | APP 呼叫报 42201「提交数据不合法」（显式 null 字段被 zod 拒绝） | 高（阻塞拨号） | **CLOSED**（2026-12-25 / CH-47） | `apps/api/src/modules/call/call.dto.ts`、`mobile/.../data/repo/CallRepository.kt` |
+| 017 | 需求 5（二期）：PC 点击呼叫 → 同账号 APP 自动拨号（多号码弹窗选号） | 中（跨端联动） | OPEN（二期，已评估） | `issues/017-pc-call-to-app-auto-dial.md`、`docs/跨端联动方案评估_需求4与5.md` |
 
 已修复（同日，见 `tests/local_runtime_validation.md`）：
 

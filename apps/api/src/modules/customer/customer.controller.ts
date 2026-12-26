@@ -24,8 +24,11 @@ export class CustomerController {
   }
 
   @Get('pool')
-  public pool(@Query() query: CustomerListQuery): Promise<unknown> {
-    return this.customers.pool(query);
+  public pool(
+    @Query() query: CustomerListQuery,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<unknown> {
+    return this.customers.pool(query, { id: user.id, role: user.role });
   }
 
   /** CH-51：全库客户所属行业去重列表（供 PC/APP 下拉筛选）。必须声明在 @Get(':id') 之前。 */

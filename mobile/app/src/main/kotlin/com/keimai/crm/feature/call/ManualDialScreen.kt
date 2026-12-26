@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,10 +40,18 @@ import com.keimai.crm.ui.SimOption
 @Composable
 fun ManualDialScreen(
     simOptions: List<SimOption>,
+    callState: CallUiState,
     onCall: (String) -> Unit,
 ) {
     var number by remember { mutableStateOf("") }
     val valid = number.length == 11 && Regex("^1[3-9]\\d{9}$").matches(number)
+
+    // CH-54：一通电话结束后清空输入框，避免下次拨打还要逐位删除旧号码。
+    LaunchedEffect(callState) {
+        if (callState is CallUiState.Collected || callState is CallUiState.Failed) {
+            number = ""
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(title = { Text("拨号键盘") })

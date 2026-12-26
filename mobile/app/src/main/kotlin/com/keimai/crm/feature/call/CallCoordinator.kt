@@ -89,6 +89,8 @@ class CallCoordinator @Inject constructor(
         val dialedPhone: String? = null,
         var answeredAtMs: Long? = null,
         var endedAtMs: Long? = null,
+        /** 是否已观察到 RINGING/OFFHOOK；用于忽略 listen() 注册时的初始 IDLE。 */
+        var sawActiveState: Boolean = false,
         var observer: ContentObserver? = null,
         var resolving: Boolean = false,
     )
@@ -224,12 +226,19 @@ class CallCoordinator @Inject constructor(
     private fun startStateWatcher(call: ActiveCall) {
         watcher.start { state ->
             when (state) {
+                TelephonyManager.CALL_STATE_RINGING -> {
+                    call.sawActiveState = true
+                }
+
                 TelephonyManager.CALL_STATE_OFFHOOK -> {
+                    call.sawActiveState = true
                     if (call.answeredAtMs == null) call.answeredAtMs = System.currentTimeMillis()
                     _state.value = CallUiState.InCall(call.session.customerName)
                 }
 
                 TelephonyManager.CALL_STATE_IDLE -> {
+                    // PhoneStateListener 注册时会立即回调当前 IDLE，不能当成通话结束。
+                    if (!call.sawActiveState) return@start
                     if (call.endedAtMs == null) call.endedAtMs = System.currentTimeMillis()
                     scope.launch { resolve() }
                 }
@@ -257,15 +266,17 @@ class CallCoordinator @Inject constructor(
             val row = readCallLogWithRetry(call.session.dialAtMs, call.session.phoneTail)
             val timerSec = timerDurationSec(call)
             val collected = decide(row, timerSec, call.session)
-            if (collected == null) {
-                cleanup(call, deleteSession = true)
-                _state.value = CallUiState.Failed("未采集到通话记录，本次不计入")
-                return@withLock
-            }
-            enqueue(call.session, collected, dialedPhone = call.dialedPhone)
+            // CH-54：未采集到 CallLog / 自计时（未接通、被拒、权限受限）时仍以 0 秒呼出上报，
+            // 保证每次拨号都在「沟通记录」留痕（判定为无效沟通、不计绩效）。
+            val effective = collected ?: CallReportFactory.fallbackUnconnected(System.currentTimeMillis())
+            enqueue(call.session, effective, dialedPhone = call.dialedPhone)
             cleanup(call, deleteSession = true)
             _state.value = CallUiState.Collected(
-                "已记录 ${TimeUtil.formatDuration(collected.durationSec)}（${collected.dataSource}，${collected.confidence}）",
+                if (collected == null) {
+                    "已记录本次呼叫（未接通/0 秒，不计绩效）"
+                } else {
+                    "已记录 ${TimeUtil.formatDuration(collected.durationSec)}（${collected.dataSource}，${collected.confidence}）"
+                },
             )
         } finally {
             call.resolving = false

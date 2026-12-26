@@ -114,19 +114,31 @@ export function PoolPage(): ReactElement {
     { title: 'ID', dataIndex: 'id', key: 'id', width: 80 },
     { title: '姓名', dataIndex: 'name', key: 'name' },
     {
-      title: '手机号（脱敏）',
+      title: '手机号',
       dataIndex: 'phoneMask',
       key: 'phoneMask',
-      render: (_value: string, row: PoolItem) =>
-        row.phones.length > 0 ? (
+      render: (_value: string, row: PoolItem) => {
+        const plainList = row.phonePlainList ?? [];
+        const fallback = row.phones.length > 0 ? row.phones : [row.phoneMask];
+        const list = plainList.length > 0 ? plainList : fallback;
+        return (
           <Space direction="vertical" size={0}>
-            {row.phones.map((phone, index) => (
-              <Text key={`${phone}-${index}`}>手机号{index + 1}：{phone}</Text>
+            {list.map((phone, index) => (
+              <Text key={`${phone}-${index}`}>
+                {list.length > 1 ? `手机号${index + 1}：` : ''}
+                {phone}
+              </Text>
             ))}
           </Space>
-        ) : (
-          <Text>{row.phoneMask}</Text>
-        ),
+        );
+      },
+    },
+    {
+      title: '公司名称',
+      dataIndex: 'company',
+      key: 'company',
+      width: 220,
+      render: (value: string | null) => <Text>{value ?? '—'}</Text>,
     },
     {
       title: '公司地址',
@@ -189,7 +201,7 @@ export function PoolPage(): ReactElement {
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Card title="公共池">
         <Paragraph type="secondary">
-          可按姓名、公司地址、所属行业筛选；列表只读脱敏号，刷新由 WS 事件驱动。
+          可按姓名、公司地址、所属行业筛选；列表显示完整手机号与公司名称，刷新由 WS 事件驱动。
         </Paragraph>
         <Space style={{ marginBottom: 12 }} wrap>
           <Input

@@ -113,7 +113,17 @@ export interface CallListQuery {
   readonly customerId?: number;
   readonly belongMonth?: string;
   readonly isValid?: number;
+  /** CH-54：时间范围（含边界，按 call_date_ms 过滤）。 */
+  readonly fromMs?: number;
+  readonly toMs?: number;
   readonly limit?: number;
+}
+
+/** CH-54：沟通记录统计（与列表同一数据范围与筛选条件）。 */
+export interface CallStats {
+  readonly total: number;
+  readonly valid: number;
+  readonly invalid: number;
 }
 
 /** GET /calls 最小展示字段：剔除 checksum / dedupKey / phoneHash / deviceId（ISSUE-007）。 */
@@ -121,6 +131,8 @@ export interface CallSessionListItem {
   readonly id: number;
   readonly customerId: number | null;
   readonly salesId: number;
+  /** CH-54：归属业务员姓名（sys_user.name）。 */
+  readonly salesName?: string | null;
   /** CH-50：本次呼叫使用的销售主卡/副卡号码。 */
   readonly sourceSim?: string | null;
   readonly direction: string;

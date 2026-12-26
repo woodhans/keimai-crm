@@ -13,6 +13,7 @@ function makeService(overrides: {
   buildExecute?: () => Promise<{ affected?: number }>;
   whereClauses?: string[];
   listRows?: Row[];
+  poolRows?: Row[];
 }): {
   service: CustomerService;
   logs: { save: ReturnType<typeof vi.fn> };
@@ -60,6 +61,10 @@ function makeService(overrides: {
     }),
     createQueryBuilder: vi.fn(() => qb),
     find: vi.fn().mockResolvedValue([]),
+    findAndCount: vi.fn().mockResolvedValue([
+      overrides.poolRows ?? [],
+      (overrides.poolRows ?? []).length,
+    ]),
   };
   const service = new CustomerService(
     customers as never,
@@ -408,6 +413,54 @@ describe('CH-48 客户资料列表明文手机号', () => {
     const { service, logs } = makeService({ listRows: [listRow] });
     const result = await service.list(scope, { page: 1, pageSize: 20 });
     expect(result).toMatchObject({ items: [{ phoneMask: '151****7047' }] });
+    expect((result as unknown as { items: Row[] }).items[0]?.phonePlain).toBeUndefined();
+    expect(logs.save).not.toHaveBeenCalled();
+  });
+});
+
+describe('CH-54 公共池列表明文手机号与公司名称', () => {
+  const poolRow: Row = {
+    id: 9648,
+    name: '李三',
+    company: '衡阳汽修有限公司',
+    phoneEnc: Buffer.from('cipher'),
+    phoneMask: '151****7047',
+    registeredAddress: '湖南省衡阳市',
+    industry: '汽修服务',
+    ownerId: null,
+    poolStatus: 'PENDING',
+    status: 'PENDING',
+    version: 0,
+  };
+
+  it('带登录态下发明文手机号与公司名称，并写批量审计', async () => {
+    const { service, logs } = makeService({ poolRows: [poolRow] });
+    const result = await service.pool(
+      { page: 1, pageSize: 20 },
+      { id: 4, role: ROLE.SALES },
+    );
+    expect(result).toMatchObject({
+      total: 1,
+      items: [
+        {
+          id: 9648,
+          company: '衡阳汽修有限公司',
+          phonePlain: '13812342337',
+          phonePlainList: ['13812342337'],
+        },
+      ],
+    });
+    expect(logs.save).toHaveBeenCalledTimes(1);
+    expect(logs.save.mock.calls[0]?.[0]).toMatchObject({
+      action: 'CUSTOMER_POOL_PLAIN_PHONE',
+      userId: 4,
+      detail: { count: 1, scope: 'POOL' },
+    });
+  });
+
+  it('不带登录态（兼容调用）不下发明文、不写审计', async () => {
+    const { service, logs } = makeService({ poolRows: [poolRow] });
+    const result = await service.pool({ page: 1, pageSize: 20 });
     expect((result as unknown as { items: Row[] }).items[0]?.phonePlain).toBeUndefined();
     expect(logs.save).not.toHaveBeenCalled();
   });

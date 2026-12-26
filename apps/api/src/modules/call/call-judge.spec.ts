@@ -252,16 +252,30 @@ describe('ISSUE-005/007 通话数据范围与列表字段裁剪', () => {
   function makeListHarness(supervisedIds: readonly number[], rows: readonly CallSessionEntity[]) {
     const qb = {
       andWhere: vi.fn().mockReturnThis(),
+      leftJoin: vi.fn().mockReturnThis(),
+      addSelect: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
       orderBy: vi.fn().mockReturnThis(),
       take: vi.fn().mockReturnThis(),
       getMany: vi.fn().mockResolvedValue([...rows]),
+      getRawAndEntities: vi.fn().mockResolvedValue({
+        entities: [...rows],
+        raw: rows.map(() => ({ sales_name: '陈彩云' })),
+      }),
+      getRawOne: vi.fn().mockResolvedValue({ total: '1', valid: '1', invalid: '0' }),
     };
     const sessions = {
       createQueryBuilder: vi.fn().mockReturnValue(qb),
       findOne: vi.fn().mockResolvedValue(rows[0] ?? null),
     };
     const users = {
-      find: vi.fn().mockResolvedValue(supervisedIds.map((id) => ({ id }))),
+      find: vi.fn((options: { where?: { id?: unknown; supervisorId?: number } }) =>
+        Promise.resolve(
+          options.where?.id !== undefined
+            ? [{ id: 10, name: '陈彩云' }]
+            : supervisedIds.map((id) => ({ id })),
+        ),
+      ),
     };
     const tokens = { findOne: vi.fn(), save: vi.fn() };
     const customers = { count: vi.fn() };
@@ -319,14 +333,20 @@ describe('ISSUE-005/007 通话数据范围与列表字段裁剪', () => {
     const { service, qb, users } = makeListHarness([], [sessionRow]);
     await service.list({ salesId: 999 }, actor(7, 'SALES'));
     expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id = :salesId', { salesId: 7 });
-    expect(users.find).not.toHaveBeenCalled();
+    expect(users.find).toHaveBeenCalledWith({
+      where: { id: expect.anything() },
+      select: { id: true, name: true },
+    });
   });
 
   it('管理员可查指定销售，列表字段仍裁剪', async () => {
     const { service, qb, users } = makeListHarness([], [sessionRow]);
     const rows = await service.list({ salesId: 10 }, actor(1, 'ADMIN'));
     expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id = :salesId', { salesId: 10 });
-    expect(users.find).not.toHaveBeenCalled();
+    expect(users.find).toHaveBeenCalledWith({
+      where: { id: expect.anything() },
+      select: { id: true, name: true },
+    });
     expect(Object.keys(rows[0] ?? {})).not.toContain('checksum');
   });
 
@@ -337,5 +357,31 @@ describe('ISSUE-005/007 通话数据范围与列表字段裁剪', () => {
     expect(item).not.toHaveProperty('phoneHash');
     expect(item).not.toHaveProperty('deviceId');
     expect(item).not.toHaveProperty('callToken');
+  });
+
+  it('CH-54：时间范围与业务员筛选下推到 SQL，列表带业务员姓名', async () => {
+    const { service, qb } = makeListHarness([], [sessionRow]);
+    const rows = await service.list(
+      { salesId: 10, fromMs: 1_000, toMs: 9_000 },
+      actor(1, 'ADMIN'),
+    );
+    expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id = :salesId', { salesId: 10 });
+    expect(qb.andWhere).toHaveBeenCalledWith('s.call_date_ms >= :fromMs', { fromMs: 1_000 });
+    expect(qb.andWhere).toHaveBeenCalledWith('s.call_date_ms <= :toMs', { toMs: 9_000 });
+    expect(rows[0]?.salesName).toBe('陈彩云');
+  });
+
+  it('CH-54：统计与列表共用同 scope 与时间过滤，返回总/有效/无效', async () => {
+    const { service, qb } = makeListHarness([10, 11], [sessionRow]);
+    const stats = await service.stats(
+      { fromMs: 1_000, toMs: 9_000 },
+      actor(99, 'SUPERVISOR'),
+    );
+    expect(stats).toEqual({ total: 1, valid: 1, invalid: 0 });
+    expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id IN (:...salesIds)', {
+      salesIds: [10, 11],
+    });
+    expect(qb.andWhere).toHaveBeenCalledWith('s.call_date_ms >= :fromMs', { fromMs: 1_000 });
+    expect(qb.select).toHaveBeenCalledWith('COUNT(*)', 'total');
   });
 });

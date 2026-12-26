@@ -6,7 +6,7 @@
 
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository, type SelectQueryBuilder } from 'typeorm';
 import {
   CALL_DIRECTION,
   CALL_REPORT_GRACE_SEC,
@@ -24,7 +24,7 @@ import { CustomerEntity } from '../customer/customer.entity';
 import { SysUserEntity } from '../user/user.entity';
 import { belongMonthOf, judgeCall } from './call-judge.domain';
 import { CallSessionEntity, CallTokenLedgerEntity } from './call.entity';
-import type { CallListQuery, CallSessionListItem } from './call.dto';
+import type { CallListQuery, CallSessionListItem, CallStats } from './call.dto';
 
 /**
  * 快照比对：阈值与级别逐字比对；issuedAt 按时间戳比对。
@@ -42,11 +42,15 @@ export function snapshotMatches(report: CallReportRequest, token: CallTokenLedge
 }
 
 /** 响应裁剪：列表只外发展示字段，签名/去重/盲索引/设备信息不出库（ISSUE-007）。 */
-export function toCallSessionListItem(row: CallSessionEntity): CallSessionListItem {
+export function toCallSessionListItem(
+  row: CallSessionEntity,
+  salesName?: string | null,
+): CallSessionListItem {
   return {
     id: row.id,
     customerId: row.customerId,
     salesId: row.salesId,
+    salesName: salesName ?? null,
     sourceSim: row.sourceSim ?? null,
     direction: row.direction,
     dialAt: row.dialAt,
@@ -242,7 +246,39 @@ export class CallReportService {
     // 主管名下没有业务员：直接返回空列表，避免 IN () 触发 SQL 异常。
     if (scoped === null) return [];
 
-    const qb = this.sessions.createQueryBuilder('s');
+    const qb = this.applyListFilters(this.sessions.createQueryBuilder('s'), scoped);
+    const rows = await qb
+      .orderBy('s.dial_at', 'DESC')
+      .take(Math.min(scoped.limit ?? 200, 200))
+      .getMany();
+    const ids = [...new Set(rows.map((row) => Number(row.salesId)).filter((id) => id > 0))];
+    const users = ids.length > 0
+      ? await this.users.find({ where: { id: In(ids) }, select: { id: true, name: true } })
+      : [];
+    const names = new Map(users.map((user) => [String(user.id), user.name]));
+    return rows.map((row) => toCallSessionListItem(row, names.get(String(row.salesId)) ?? null));
+  }
+
+  /** CH-54：与列表同源 scope + 时间范围 / 业务员筛选，统计总/有效/无效通话数。 */
+  public async stats(query: CallListQuery, user: AuthenticatedUser): Promise<CallStats> {
+    const scoped = await this.scopedQuery(query, user);
+    if (scoped === null) return { total: 0, valid: 0, invalid: 0 };
+    const row = await this.applyListFilters(this.sessions.createQueryBuilder('s'), scoped)
+      .select('COUNT(*)', 'total')
+      .addSelect('COALESCE(SUM(CASE WHEN s.is_valid = 1 THEN 1 ELSE 0 END), 0)', 'valid')
+      .addSelect('COALESCE(SUM(CASE WHEN s.is_valid = 0 THEN 1 ELSE 0 END), 0)', 'invalid')
+      .getRawOne<{ total: string | number; valid: string | number; invalid: string | number }>();
+    return {
+      total: Number(row?.total ?? 0),
+      valid: Number(row?.valid ?? 0),
+      invalid: Number(row?.invalid ?? 0),
+    };
+  }
+
+  private applyListFilters(
+    qb: SelectQueryBuilder<CallSessionEntity>,
+    scoped: CallListQuery,
+  ): SelectQueryBuilder<CallSessionEntity> {
     if (scoped.salesIds !== undefined && scoped.salesIds.length > 0) {
       qb.andWhere('s.sales_id IN (:...salesIds)', { salesIds: scoped.salesIds });
     } else if (scoped.salesId !== undefined) {
@@ -254,13 +290,16 @@ export class CallReportService {
     if (scoped.belongMonth !== undefined) {
       qb.andWhere('s.belong_month = :belongMonth', { belongMonth: scoped.belongMonth });
     }
-    if (scoped.isValid !== undefined)
+    if (scoped.isValid !== undefined) {
       qb.andWhere('s.is_valid = :isValid', { isValid: scoped.isValid });
-    const rows = await qb
-      .orderBy('s.dial_at', 'DESC')
-      .take(Math.min(scoped.limit ?? 200, 200))
-      .getMany();
-    return rows.map(toCallSessionListItem);
+    }
+    if (scoped.fromMs !== undefined && Number.isFinite(scoped.fromMs)) {
+      qb.andWhere('s.call_date_ms >= :fromMs', { fromMs: scoped.fromMs });
+    }
+    if (scoped.toMs !== undefined && Number.isFinite(scoped.toMs)) {
+      qb.andWhere('s.call_date_ms <= :toMs', { toMs: scoped.toMs });
+    }
+    return qb;
   }
 
   /** 详情：SALES 仅本人；SUPERVISOR 仅所辖；ADMIN 全量。 */

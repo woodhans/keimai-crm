@@ -343,6 +343,7 @@ export class CustomerService {
    */
   public async pool(
     query: CustomerListQuery,
+    actor?: { id: number; role: Role },
   ): Promise<readonly CustomerListItem[] | Paginated<CustomerListItem>> {
     const { page, pageSize } = normalizePageQuery(query);
     const paged = query.page !== undefined || query.pageSize !== undefined;
@@ -363,6 +364,7 @@ export class CustomerService {
         'name',
         'company',
         'phoneMask',
+        'phoneEnc',
         'registeredAddress',
         'industry',
         'ownerId',
@@ -374,7 +376,29 @@ export class CustomerService {
       take: pageSize,
       skip: (page - 1) * pageSize,
     });
-    const items = rows.map((row) => this.toListItem(row, new Map()));
+    // CH-54：公共池列表与 GET /customers 同口径下发明文手机号（全角色已授权），并记批量审计。
+    const items = rows.map((row) => {
+      const item = this.toListItem(row, new Map());
+      if (actor === undefined) return item;
+      const plainAllowed = canReadPlainPhoneForCustomer(actor.role, row.ownerId, actor.id);
+      const phonePlain = plainAllowed ? this.aes.decrypt(row.phoneEnc.toString('utf8')) : null;
+      return {
+        ...item,
+        phonePlain,
+        phonePlainList: CustomerService.splitPhones(phonePlain),
+      };
+    });
+    if (actor !== undefined && rows.length > 0) {
+      await this.audit(actor.id, 'CUSTOMER_POOL_PLAIN_PHONE', null, {
+        count: rows.length,
+        page,
+        pageSize,
+        scope: 'POOL',
+        keyword: query.keyword ?? null,
+        industry: query.industry ?? null,
+        registeredAddress: query.registeredAddress ?? null,
+      });
+    }
     if (!paged) return items;
     return { items, total, page, pageSize };
   }

@@ -258,6 +258,7 @@ private fun MainTabs(app: AppViewModel, pending: Int) {
 
                 MainTab.DIAL -> ManualDialScreen(
                     simOptions = simOptions,
+                    callState = callState,
                     onCall = { app.requestDial(DialIntent.Manual(it)) },
                 )
 

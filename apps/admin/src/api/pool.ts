@@ -12,6 +12,10 @@ export interface PoolItem {
   readonly company: string | null;
   readonly phoneMask: string;
   readonly phones: readonly string[];
+  /** CH-54：公共池列表明文手机号（与 GET /customers 同口径）。 */
+  readonly phonePlain?: string | null;
+  /** CH-54：公共池列表明文手机号数组（按「;」拆）。 */
+  readonly phonePlainList?: readonly string[];
   readonly registeredAddress: string | null;
   readonly industry: string | null;
   readonly poolStatus: string;
