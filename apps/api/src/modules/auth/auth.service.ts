@@ -1,5 +1,5 @@
 /**
- * 认证服务：argon2id 校验、access 2h / refresh 7d 旋转、登出黑名单。
+ * 认证服务：argon2id 校验、access 2h / refresh 365d 旋转、登出黑名单。
  * 只从 sys_user 读取 pwd_hash（select:false，显式 addSelect），绝不回传客户端。
  */
 
@@ -62,8 +62,8 @@ export class AuthService {
     if (await this.authGuard.isRevoked(payload.tokenId)) {
       throw new BizException(ERROR_CODE.UNAUTHORIZED);
     }
-    // 旋转：旧 tokenId 的 TTL 必须覆盖 refresh 的剩余寿命（7d），不能只用 access 的 2h。
-    await this.authGuard.revoke(payload.tokenId, ttlToSeconds(cfg.refreshTtl) || 604800);
+    // 旋转：旧 tokenId 的 TTL 必须覆盖 refresh 的剩余寿命，不能只用 access 的 2h。
+    await this.authGuard.revoke(payload.tokenId, ttlToSeconds(cfg.refreshTtl) || 31_536_000);
 
     const user = await this.users.findOne({ where: { id: payload.sub } });
     if (user === null || user.status !== 1) throw new BizException(ERROR_CODE.UNAUTHORIZED);
@@ -82,9 +82,9 @@ export class AuthService {
 
   public async logout(tokenId: string): Promise<void> {
     const cfg = loadJwtConfig();
-    // access/refresh 共用同一 tokenId：按两者较大值（refresh 7d）拉黑，
+    // access/refresh 共用同一 tokenId：按两者较大值（refresh TTL）拉黑，
     // 否则 2h 后键过期，未过期的 refreshToken 仍可换新令牌。
-    await this.authGuard.revoke(tokenId, ttlToSeconds(cfg.refreshTtl) || 604800);
+    await this.authGuard.revoke(tokenId, ttlToSeconds(cfg.refreshTtl) || 31_536_000);
   }
 
   private issue(user: SysUserEntity): LoginResponse {
@@ -114,7 +114,7 @@ export class AuthService {
     return {
       accessToken,
       refreshToken,
-      expiresIn: cfg.accessTtl === '2h' ? 7200 : 0,
+      expiresIn: ttlToSeconds(cfg.accessTtl),
       user: { id: user.id, account: user.account, role },
     };
   }

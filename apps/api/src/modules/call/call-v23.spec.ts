@@ -538,3 +538,70 @@ describe('CH-55 队列上报形状兼容', () => {
     expect(parsed.report.customerId).toBe(3062);
   });
 });
+
+/** CH-56：通话录音入库与播放范围校验。 */
+describe('CH-56 通话录音', () => {
+  function harness(row: CallSessionEntity) {
+    const sessions = {
+      findOne: vi.fn().mockResolvedValue(row),
+      update: vi.fn().mockResolvedValue(undefined),
+    };
+    const recordings = {
+      create: vi.fn((v: unknown) => v),
+      save: vi.fn().mockResolvedValue(undefined),
+      findOne: vi.fn().mockResolvedValue({
+        mime: 'audio/mp4',
+        fileSize: 128,
+        audioBlob: Buffer.from('audio-bytes'),
+      }),
+    };
+    const service = new CallReportService(
+      {} as never,
+      sessions as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      recordings as never,
+    );
+    return { service, sessions, recordings };
+  }
+
+  const baseRow = {
+    id: 9,
+    salesId: 4,
+    hasRecording: 0,
+  } as CallSessionEntity;
+
+  it('录音二进制入 call_recording 并置 has_recording=1', async () => {
+    const { service, sessions, recordings } = harness(baseRow);
+    const res = await service.saveRecording(9, actor(4, ROLE.SALES), Buffer.from('audio-bytes'), 'audio/mp4', 12);
+    expect(res).toEqual({ uploaded: true, size: 11 });
+    expect(recordings.save).toHaveBeenCalledTimes(1);
+    expect(sessions.update).toHaveBeenCalledWith(9, { hasRecording: 1 });
+  });
+
+  it('非 audio/* 或超限录音返回 42201', async () => {
+    const { service, recordings } = harness(baseRow);
+    await expect(service.saveRecording(9, actor(4, ROLE.SALES), Buffer.from('x'), 'text/plain', 1))
+      .rejects.toMatchObject({ code: 42201 });
+    await expect(service.saveRecording(9, actor(4, ROLE.SALES), Buffer.alloc(21 * 1024 * 1024), 'audio/mp4', 1))
+      .rejects.toMatchObject({ code: 42201 });
+    expect(recordings.save).not.toHaveBeenCalled();
+  });
+
+  it('未上传录音时读取返回 40401，已上传可读回二进制', async () => {
+    const { service } = harness({ ...baseRow, hasRecording: 0 });
+    await expect(service.recordingOf(9, actor(4, ROLE.SALES))).rejects.toMatchObject({ code: 40401 });
+
+    const ready = harness({ ...baseRow, hasRecording: 1 });
+    const rec = await ready.service.recordingOf(9, actor(4, ROLE.SALES));
+    expect(rec.mime).toBe('audio/mp4');
+    expect(rec.buffer.toString()).toBe('audio-bytes');
+  });
+
+  it('越权读取他人录音返回 40302', async () => {
+    const { service } = harness({ ...baseRow, hasRecording: 1 });
+    await expect(service.recordingOf(9, actor(99, ROLE.SALES))).rejects.toMatchObject({ code: 40302 });
+  });
+});

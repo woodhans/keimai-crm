@@ -21,6 +21,7 @@ import com.keimai.crm.core.net.TokenStore
 import com.keimai.crm.core.time.TimeUtil
 import com.keimai.crm.data.local.OpenCallSessionDao
 import com.keimai.crm.data.local.OpenCallSessionEntity
+import com.keimai.crm.data.queue.CallRecordingManager
 import com.keimai.crm.data.queue.ReportQueue
 import com.keimai.crm.data.queue.ReportUploader
 import com.keimai.crm.data.repo.CallRepository
@@ -69,6 +70,7 @@ class CallCoordinator @Inject constructor(
     private val watcher: CallStateWatcher,
     private val queue: ReportQueue,
     private val uploader: ReportUploader,
+    private val recordings: CallRecordingManager,
     private val sessions: OpenCallSessionDao,
 ) {
 
@@ -235,6 +237,8 @@ class CallCoordinator @Inject constructor(
                 TelephonyManager.CALL_STATE_OFFHOOK -> {
                     call.sawActiveState = true
                     if (call.answeredAtMs == null) call.answeredAtMs = System.currentTimeMillis()
+                    // CH-56：接通即启动录音（在 IO 协程执行，避免阻塞电话状态回调）。
+                    scope.launch { recordings.start(call.session.callToken) }
                     _state.value = CallUiState.InCall(call.session.customerName)
                 }
 
@@ -265,6 +269,8 @@ class CallCoordinator @Inject constructor(
         if (call.resolving) return@withLock
         call.resolving = true
         try {
+            // CH-56：先停止并封存录音，再上报通话；录音随上报成功入库。
+            recordings.stop(call.session.callToken)
             val row = readCallLogWithRetry(call.session.dialAtMs, call.session.phoneTail)
             val timerSec = timerDurationSec(call)
             val collected = decide(row, timerSec, call.session)
@@ -290,6 +296,7 @@ class CallCoordinator @Inject constructor(
         scope.launch {
             if (active != null) resolve()
             uploader.flushAndSchedule()
+            recordings.flushPending()
         }
     }
 
@@ -313,8 +320,11 @@ class CallCoordinator @Inject constructor(
         }
     }
 
-    /** 主动补传 Room 中积压的通话上报（回到前台 / 「我的」页手动触发）。 */
-    suspend fun flushPending() = uploader.flushAndSchedule()
+    /** 主动补传 Room 中积压的通话上报与录音（回到前台 / 「我的」页手动触发）。 */
+    suspend fun flushPending() {
+        uploader.flushAndSchedule()
+        recordings.flushPending()
+    }
 
     private suspend fun enqueue(
         session: OpenCallSessionEntity,
@@ -405,6 +415,7 @@ class CallCoordinator @Inject constructor(
     }
 
     private fun cleanup(call: ActiveCall, deleteSession: Boolean) {
+        scope.launch { recordings.stop(call.session.callToken) }
         call.observer?.let { callLog.unregister(it) }
         watcher.stop()
         runCatching { context.stopService(Intent(context, CallForegroundService::class.java)) }

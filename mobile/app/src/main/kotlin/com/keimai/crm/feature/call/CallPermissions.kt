@@ -19,6 +19,7 @@ object CallPermissions {
         Manifest.permission.CALL_PHONE,
         Manifest.permission.READ_CALL_LOG,
         Manifest.permission.READ_PHONE_STATE,
+        Manifest.permission.RECORD_AUDIO,
     )
 
     const val NOTIFICATION: String = Manifest.permission.POST_NOTIFICATIONS

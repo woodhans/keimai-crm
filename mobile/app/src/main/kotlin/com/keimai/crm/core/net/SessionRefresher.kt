@@ -1,5 +1,6 @@
 package com.keimai.crm.core.net
 
+import android.util.Base64
 import android.util.Log
 import com.keimai.crm.core.config.AppConfig
 import kotlinx.coroutines.sync.Mutex
@@ -28,7 +29,34 @@ class SessionRefresher @Inject constructor(
     private val client = OkHttpClient.Builder().build()
     private val mutex = Mutex()
 
-    /** 返回 true 表示已拿到新的 access token；刷新令牌失效时清空会话，让 UI 退回登录页。 */
+    /**
+     * CH-56：长效保活——距 access token 过期不足 10 分钟时主动旋转续期。
+     * 不因刷新失败清会话，只有手动退出登录才失效。
+     */
+    suspend fun ensureFresh(): Boolean {
+        if (store.accessToken == null) return false
+        if (accessTokenExpiryMs(store.accessToken) > System.currentTimeMillis() + 10 * 60 * 1000L) {
+            return true
+        }
+        return refresh()
+    }
+
+    /** access JWT 的 exp（毫秒）；解析失败返回 0，触发保守刷新。 */
+    private fun accessTokenExpiryMs(token: String?): Long {
+        if (token == null) return 0L
+        val parts = token.split('.')
+        if (parts.size < 2) return 0L
+        return runCatching {
+            val payload = String(
+                Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING),
+                Charsets.UTF_8,
+            )
+            val match = Regex("\"exp\"\\s*:\\s*(\\d+)").find(payload) ?: return@runCatching 0L
+            match.groupValues[1].toLong() * 1000L
+        }.getOrDefault(0L)
+    }
+
+    /** 返回 true 表示已拿到新的 access token；刷新失败保留会话，不自动登出。 */
     suspend fun refresh(): Boolean = mutex.withLock {
         val refreshToken = store.refreshToken ?: return@withLock false
         val refreshed = try {
@@ -42,7 +70,6 @@ class SessionRefresher @Inject constructor(
                 .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    if (response.code == 401) store.clearSession()
                     false
                 } else {
                     val envelope = json.decodeFromString<ApiEnvelope<LoginResponse>>(
@@ -54,10 +81,7 @@ class SessionRefresher @Inject constructor(
                             store.saveSession(data)
                             true
                         }
-                        envelope.code == ErrorCodes.UNAUTHORIZED -> {
-                            store.clearSession()
-                            false
-                        }
+                        envelope.code == ErrorCodes.UNAUTHORIZED -> false
                         else -> false
                     }
                 }

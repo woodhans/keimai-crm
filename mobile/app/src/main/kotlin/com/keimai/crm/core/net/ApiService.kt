@@ -2,7 +2,9 @@ package com.keimai.crm.core.net
 
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import okhttp3.RequestBody
 import retrofit2.http.Body
+import retrofit2.http.Header
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -78,6 +80,15 @@ interface ApiService {
 
     @POST("calls/report")
     suspend fun callReport(@Body body: CallReportRequest): ApiEnvelope<CallReportResponse>
+
+    /** CH-56：通话录音以原始音频二进制上传（Content-Type: audio mime）。 */
+    @POST("calls/{id}/recording")
+    suspend fun uploadRecording(
+        @Path("id") id: Long,
+        @Header("Content-Type") contentType: String,
+        @Header("X-Recording-Duration-Sec") durationSec: Int,
+        @Body body: RequestBody,
+    ): ApiEnvelope<RecordingUploadResponse>
 
     @POST("calls/{id}/note")
     suspend fun updateCallNote(

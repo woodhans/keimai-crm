@@ -38,6 +38,7 @@ import { createFollowUp, listFollowUpsPaged, type FollowUpItem } from '../../api
 import { listDictionary, type TagAttachment, type TagDictionaryItem } from '../../api/tag';
 import { listUsers } from '../../api/users';
 import { BizError } from '../../api/client';
+import { RecordingPlayerButton } from '../../components/RecordingPlayerButton';
 import { useWsEvent } from '../../hooks/useWsEvent';
 import { useAuthStore } from '../../stores/auth';
 import {
@@ -103,6 +104,17 @@ const callColumns: ColumnsType<CallSessionItem> = [
         </Tag>
       </Space>
     ),
+  },
+  {
+    title: '录音',
+    key: 'recording',
+    width: 100,
+    render: (_value: unknown, row: CallSessionItem) =>
+      row.hasRecording ? (
+        <RecordingPlayerButton recordingUrl={row.recordingUrl} title={`通话录音 #${row.id}`} />
+      ) : (
+        <Text type="secondary">—</Text>
+      ),
   },
   {
     title: '通话备注',

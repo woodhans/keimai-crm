@@ -3,7 +3,8 @@
  * 刷新唯一入口 useWsEvent（事件驱动，零周期轮询）。
  */
 
-import { useCallback, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button, Card, Drawer, Input, List, Select, Space, Table, Tag, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { DEFAULT_PAGE_SIZE, tablePagination } from '../../utils/pagination';
@@ -47,6 +48,7 @@ export function PoolPage(): ReactElement {
   const [nameFilter, setNameFilter] = useState<string>('');
   const [addressFilter, setAddressFilter] = useState<string>('');
   const [industryFilter, setIndustryFilter] = useState<string>('');
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const handleWsEvent = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: ['pool'] });
@@ -100,6 +102,18 @@ export function PoolPage(): ReactElement {
       reportError(error, '读取客户详情失败');
     }
   }
+
+  /** CH-56：?open=<id> 自动打开公共池客户详情（APP 拨号联动跳转）。 */
+  useEffect(() => {
+    const raw = searchParams.get('open');
+    if (raw === null) return;
+    const id = Number(raw);
+    if (!Number.isInteger(id) || id <= 0) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('open');
+    setSearchParams(next, { replace: true });
+    void openDetail(id);
+  }, [searchParams, setSearchParams]);
 
   async function openTrajectory(id: number): Promise<void> {
     try {

@@ -137,6 +137,12 @@ export async function apiGetNullable<T>(
   return response.data.data;
 }
 
+/** CH-56：读取二进制资源（如通话录音），由请求拦截器自动附带 Bearer token。 */
+export async function apiGetBlob(url: string): Promise<Blob> {
+  const response = await api.get<Blob>(url, { responseType: 'blob' });
+  return response.data;
+}
+
 export async function apiPost<T>(url: string, body?: unknown): Promise<T> {
   return unwrap(await api.post<ApiEnvelope<T>>(url, body ?? {}));
 }

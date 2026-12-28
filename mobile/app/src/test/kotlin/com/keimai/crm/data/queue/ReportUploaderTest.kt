@@ -20,7 +20,8 @@ class ReportUploaderTest {
     private val queue = mockk<ReportQueue>(relaxed = true)
     private val calls = mockk<CallRepository>()
     private val prompts = mockk<FollowUpPromptBus>(relaxed = true)
-    private val uploader = ReportUploader(queue, calls, prompts)
+    private val recordings = mockk<CallRecordingManager>(relaxed = true)
+    private val uploader = ReportUploader(queue, calls, prompts, recordings)
 
     @Test
     fun `上报成功立即出队`() = runBlocking {

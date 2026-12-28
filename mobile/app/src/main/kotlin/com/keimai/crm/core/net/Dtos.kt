@@ -212,6 +212,12 @@ data class CallRedialRequest(
 )
 
 @Serializable
+data class RecordingUploadResponse(
+    val uploaded: Boolean = true,
+    val size: Long = 0,
+)
+
+@Serializable
 data class CallReportResponse(
     val callSessionId: Long,
     val isValid: Boolean,

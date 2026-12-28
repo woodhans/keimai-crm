@@ -28,11 +28,15 @@ export interface CallSessionItem {
   readonly note: string | null;
   readonly noteUpdatedAt: string | null;
   readonly noteUpdatedBy: number | null;
+  /** CH-56：录音是否已入库，有则提供鉴权播放地址。 */
+  readonly hasRecording?: boolean;
+  readonly recordingUrl?: string | null;
   readonly reportedAt: string;
 }
 
 /** CH-54：沟通记录筛选条件（时间范围 + 业务员）。 */
 export interface CallListQuery {
+  readonly customerId?: number;
   readonly salesId?: number;
   readonly fromMs?: number;
   readonly toMs?: number;

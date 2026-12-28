@@ -161,6 +161,31 @@ class TokenStore @Inject constructor(
         get() = safeRead(KEY_SALT)
         set(value) { safeWrite(KEY_SALT, value) }
 
+    // ---------------------------------------------------------------- CH-56 记住账号密码
+
+    /** 是否记住账号密码；默认开启，仅手动退出登录时保留以便下次一键登录。 */
+    var rememberCredentials: Boolean
+        get() = safeRead(KEY_REMEMBER)?.toBooleanStrictOrNull() ?: true
+        set(value) { safeWrite(KEY_REMEMBER, value.toString()) }
+
+    var rememberedAccount: String?
+        get() = safeRead(KEY_REMEMBERED_ACCOUNT)
+        set(value) { safeWrite(KEY_REMEMBERED_ACCOUNT, value) }
+
+    var rememberedPassword: String?
+        get() = safeRead(KEY_REMEMBERED_PASSWORD)
+        set(value) { safeWrite(KEY_REMEMBERED_PASSWORD, value) }
+
+    fun saveRememberedCredentials(account: String, password: String) {
+        rememberCredentials = true
+        rememberedAccount = account
+        rememberedPassword = password
+    }
+
+    fun clearRememberedCredentials() {
+        safeRemove(KEY_REMEMBERED_ACCOUNT, KEY_REMEMBERED_PASSWORD)
+    }
+
     // ---------------------------------------------------------------- 端侧配置
 
     /** 服务器地址，只存 origin（scheme://host[:port]），不含 /api/v1。 */
@@ -216,6 +241,9 @@ class TokenStore @Inject constructor(
         private const val KEY_SALT = "session_salt"
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_REMEMBER = "remember_credentials"
+        private const val KEY_REMEMBERED_ACCOUNT = "remembered_account"
+        private const val KEY_REMEMBERED_PASSWORD = "remembered_password"
 
         /**
          * 规范化服务器地址：补 http://、去掉尾部斜杠与 /api/v1 后缀。

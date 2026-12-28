@@ -23,7 +23,7 @@ import type { AuthenticatedUser } from '../../common/guards/roles.guard';
 import { CustomerEntity } from '../customer/customer.entity';
 import { SysUserEntity } from '../user/user.entity';
 import { belongMonthOf, judgeCall } from './call-judge.domain';
-import { CallSessionEntity, CallTokenLedgerEntity } from './call.entity';
+import { CallRecordingEntity, CallSessionEntity, CallTokenLedgerEntity } from './call.entity';
 import type { CallListQuery, CallSessionListItem, CallStats } from './call.dto';
 
 /**
@@ -70,8 +70,11 @@ export function toCallSessionListItem(
     dialedPhoneMask: row.dialedPhoneMask,
     note: row.note,
     noteUpdatedAt: row.noteUpdatedAt,
-    noteUpdatedBy: row.noteUpdatedBy,
-    reportedAt: row.reportedAt,
+  noteUpdatedBy: row.noteUpdatedBy,
+  /** CH-56：有录音时提供带鉴权的播放地址。 */
+  hasRecording: row.hasRecording === 1,
+  recordingUrl: row.hasRecording === 1 ? `/api/v1/calls/${row.id}/recording` : null,
+  reportedAt: row.reportedAt,
   };
 }
 
@@ -88,7 +91,12 @@ export class CallReportService {
     private readonly users: Repository<SysUserEntity>,
     private readonly aes: AesGcmService,
     private readonly blind: HmacBlindIndexService,
+    @InjectRepository(CallRecordingEntity)
+    private readonly recordings?: Repository<CallRecordingEntity>,
   ) {}
+
+  /** CH-56：单通通话录音上限 20MB，音频二进制入 call_recording，call_session 标记 has_recording。 */
+  public static readonly MAX_RECORDING_BYTES = 20 * 1024 * 1024;
 
   /** 首次入账；重复上报只返回既有记录。 */
   public async report(
@@ -338,6 +346,50 @@ export class CallReportService {
       customerId: row.customerId,
       phone: this.aes.decrypt(row.dialedPhoneEnc.toString('utf8')),
     };
+  }
+
+  /** CH-56：上传通话录音（原始音频二进制），按通话数据范围校验。 */
+  public async saveRecording(
+    id: number,
+    user: AuthenticatedUser,
+    audio: Buffer,
+    mime: string,
+    durationSec: number,
+  ): Promise<{ readonly uploaded: boolean; readonly size: number }> {
+    const row = await this.detail(id, user);
+    if (audio.length === 0 || audio.length > CallReportService.MAX_RECORDING_BYTES) {
+      throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+    }
+    const safeMime = mime.split(';')[0]?.trim().toLowerCase() ?? '';
+    if (!safeMime.startsWith('audio/') || safeMime.length > 64) {
+      throw new BizException(ERROR_CODE.VALIDATION_FAILED);
+    }
+    if (this.recordings !== undefined) {
+      await this.recordings.save(
+        this.recordings.create({
+          callSessionId: id,
+          mime: safeMime,
+          fileSize: audio.length,
+          durationSec: Math.max(0, Math.min(durationSec, 86_400)),
+          audioBlob: audio,
+          uploadedBy: user.id,
+        }),
+      );
+      await this.sessions.update(id, { hasRecording: 1 });
+    }
+    return { uploaded: true, size: audio.length };
+  }
+
+  /** CH-56：读取通话录音（带范围校验），供沟通记录在线播放。 */
+  public async recordingOf(
+    id: number,
+    user: AuthenticatedUser,
+  ): Promise<{ readonly mime: string; readonly buffer: Buffer; readonly size: number }> {
+    const row = await this.detail(id, user);
+    if (row.hasRecording !== 1) throw new BizException(ERROR_CODE.NOT_FOUND);
+    const rec = await this.recordings?.findOne({ where: { callSessionId: id } });
+    if (rec == null) throw new BizException(ERROR_CODE.NOT_FOUND);
+    return { mime: rec.mime, buffer: rec.audioBlob, size: rec.fileSize };
   }
 
   /** 单条记录范围校验，详情 / 备注 / 续拨共用同一口径。 */

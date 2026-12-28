@@ -42,7 +42,7 @@ x-api-common: &api-common
     JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET 必须在 .env 设置}
     JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET 必须在 .env 设置}
     JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-2h}
-    JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-7d}
+    JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-365d}
     AES_KEY: ${AES_KEY:?AES_KEY 必须在 .env 设置}
     HMAC_KEY: ${HMAC_KEY:?HMAC_KEY 必须在 .env 设置}
     KMS_KEY_ID: ${KMS_KEY_ID:-keimai-kms}
@@ -204,7 +204,7 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET 必须在 .env 设置}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET 必须在 .env 设置}
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-2h}
-      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-7d}
+      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-365d}
       AES_KEY: ${AES_KEY:?AES_KEY 必须在 .env 设置}
       HMAC_KEY: ${HMAC_KEY:?HMAC_KEY 必须在 .env 设置}
       KMS_KEY_ID: ${KMS_KEY_ID:-keimai-kms}
@@ -263,7 +263,7 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET 必须在 .env 设置}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET 必须在 .env 设置}
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-2h}
-      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-7d}
+      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-365d}
       AES_KEY: ${AES_KEY:?AES_KEY 必须在 .env 设置}
       HMAC_KEY: ${HMAC_KEY:?HMAC_KEY 必须在 .env 设置}
       KMS_KEY_ID: ${KMS_KEY_ID:-keimai-kms}
@@ -321,7 +321,7 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET 必须在 .env 设置}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET 必须在 .env 设置}
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-2h}
-      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-7d}
+      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-365d}
       AES_KEY: ${AES_KEY:?AES_KEY 必须在 .env 设置}
       HMAC_KEY: ${HMAC_KEY:?HMAC_KEY 必须在 .env 设置}
       KMS_KEY_ID: ${KMS_KEY_ID:-keimai-kms}

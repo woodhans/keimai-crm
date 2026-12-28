@@ -24,6 +24,7 @@ class ReportUploader @Inject constructor(
     private val queue: ReportQueue,
     private val calls: CallRepository,
     private val followUpPrompt: FollowUpPromptBus,
+    private val recordings: CallRecordingManager,
 ) {
 
     private val mutex = Mutex()
@@ -37,6 +38,8 @@ class ReportUploader @Inject constructor(
         for (row in pending) {
             when (val result = calls.report(row.toRequest())) {
                 is ApiResult.Success -> {
+                    // CH-56：通话入账后立刻上传该通录音；dedupKey 保证重复上报幂等。
+                    recordings.uploadIfPresent(row.callToken, result.data.callSessionId)
                     // 有效通话（判定在服务端）入账后提示登记；重复上报也只弹一次。
                     if (result.data.isValid && row.customerId != null) {
                         followUpPrompt.emit(

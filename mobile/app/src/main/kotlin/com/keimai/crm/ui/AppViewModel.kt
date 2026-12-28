@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.keimai.crm.core.net.ApiResult
 import com.keimai.crm.core.net.ErrorCodes
 import com.keimai.crm.core.net.Session
+import com.keimai.crm.core.net.SessionRefresher
 import com.keimai.crm.core.net.TokenStore
 import com.keimai.crm.data.repo.AuthRepository
 import com.keimai.crm.feature.call.CallCoordinator
@@ -17,6 +18,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -58,6 +61,7 @@ class AppViewModel @Inject constructor(
     private val store: TokenStore,
     private val auth: AuthRepository,
     private val coordinator: CallCoordinator,
+    private val refresher: SessionRefresher,
     followUpBus: FollowUpPromptBus,
 ) : ViewModel() {
 
@@ -86,14 +90,32 @@ class AppViewModel @Inject constructor(
         // 同时立即补传 Room 队列（CH-55：不依赖 WorkManager 调度）。
         if (store.isLoggedIn) {
             viewModelScope.launch(Dispatchers.IO) {
+                refresher.ensureFresh()
                 coordinator.recoverOpenSessions()
                 coordinator.flushPending()
             }
             refreshSimOptions()
+            startTokenKeepAlive()
         }
     }
 
-    fun onAppResumed() = coordinator.onAppResumed()
+    /** CH-56：进程存活期间每 30 分钟主动检查并旋转令牌，避免 access/refresh 过期误踢下线。 */
+    private fun startTokenKeepAlive() {
+        viewModelScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(30 * 60 * 1000L)
+                if (!store.isLoggedIn) break
+                refresher.ensureFresh()
+            }
+        }
+    }
+
+    fun onAppResumed() {
+        if (store.isLoggedIn) {
+            viewModelScope.launch(Dispatchers.IO) { refresher.ensureFresh() }
+        }
+        coordinator.onAppResumed()
+    }
 
     fun dismissCallState() = coordinator.dismiss()
 

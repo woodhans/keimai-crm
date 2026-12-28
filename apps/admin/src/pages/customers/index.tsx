@@ -3,8 +3,7 @@
  * 刷新入口唯一：useWsEvent（事件驱动），无任何周期轮询。
  */
 
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import {
   Button,
   Card,
@@ -73,7 +72,6 @@ export function CustomersPage(): ReactElement {
   const [assignTarget, setAssignTarget] = useState<CustomerListItem | null>(null);
   const [assigneeId, setAssigneeId] = useState<number | null>(null);
   const [assignReason, setAssignReason] = useState<string>('');
-  const [searchParams, setSearchParams] = useSearchParams();
   const [autoJump, setAutoJumpState] = useState<boolean>(readAutoJump);
 
   /** 唯一刷新入口：WS 事件到达后令客户查询失效。 */
@@ -179,18 +177,6 @@ export function CustomersPage(): ReactElement {
       reportError(error, '读取客户详情失败');
     }
   }
-
-  /** CH-53：?open=<id> 自动打开客户详情（APP 拨号联动跳转或手工分享链接）。 */
-  useEffect(() => {
-    const raw = searchParams.get('open');
-    if (raw === null) return;
-    const id = Number(raw);
-    if (!Number.isInteger(id) || id <= 0) return;
-    const next = new URLSearchParams(searchParams);
-    next.delete('open');
-    setSearchParams(next, { replace: true });
-    void openDetail(id);
-  }, [searchParams, setSearchParams]);
 
   async function openTrajectory(id: number): Promise<void> {
     try {
@@ -358,7 +344,7 @@ export function CustomersPage(): ReactElement {
                 setAutoJumpState(value);
               }}
             />
-            <Text type="secondary">APP 拨号自动跳转</Text>
+            <Text type="secondary">APP 拨号自动跳转公共池</Text>
             <Button
               onClick={(): void => {
                 downloadTemplate();

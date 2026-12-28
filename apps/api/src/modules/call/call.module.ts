@@ -6,7 +6,7 @@ import { ThresholdModule } from '../threshold/threshold.module';
 import { CustomerEntity } from '../customer/customer.entity';
 import { OperationLogEntity } from '../user/operation-log.entity';
 import { SysUserEntity } from '../user/user.entity';
-import { CallTokenLedgerEntity, CallSessionEntity } from './call.entity';
+import { CallRecordingEntity, CallTokenLedgerEntity, CallSessionEntity } from './call.entity';
 import { CallTokenService } from './call-token.service';
 import { CallReportService } from './call-report.service';
 import { CallController } from './call.controller';
@@ -19,6 +19,7 @@ import { CallController } from './call.controller';
     TypeOrmModule.forFeature([
       CallTokenLedgerEntity,
       CallSessionEntity,
+      CallRecordingEntity,
       CustomerEntity,
       OperationLogEntity,
       SysUserEntity,

@@ -2,11 +2,13 @@ package com.keimai.crm.feature.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -14,6 +16,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -43,12 +46,20 @@ class LoginViewModel @Inject constructor(
         val account: String = "",
         val password: String = "",
         val baseUrl: String = "",
+        val remember: Boolean = true,
         val showServer: Boolean = false,
         val loading: Boolean = false,
         val error: String? = null,
     )
 
-    private val _state = MutableStateFlow(UiState(baseUrl = store.baseUrl))
+    private val _state = MutableStateFlow(
+        UiState(
+            account = store.rememberedAccount.orEmpty(),
+            password = store.rememberedPassword.orEmpty(),
+            baseUrl = store.baseUrl,
+            remember = store.rememberCredentials,
+        ),
+    )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     fun onAccount(value: String) = _state.update { it.copy(account = value, error = null) }
@@ -56,6 +67,8 @@ class LoginViewModel @Inject constructor(
     fun onPassword(value: String) = _state.update { it.copy(password = value, error = null) }
 
     fun onBaseUrl(value: String) = _state.update { it.copy(baseUrl = value) }
+
+    fun onRemember(value: Boolean) = _state.update { it.copy(remember = value) }
 
     fun toggleServer() = _state.update { it.copy(showServer = !it.showServer) }
 
@@ -79,7 +92,16 @@ class LoginViewModel @Inject constructor(
 
         viewModelScope.launch {
             when (val result = auth.login(current.account, current.password)) {
-                is ApiResult.Success -> _state.update { it.copy(loading = false) }
+                is ApiResult.Success -> {
+                    // CH-56：勾选记住则加密保存账号密码，下次登录无需重新输入；取消勾选则清除。
+                    if (current.remember) {
+                        store.saveRememberedCredentials(current.account.trim(), current.password)
+                    } else {
+                        store.rememberCredentials = false
+                        store.clearRememberedCredentials()
+                    }
+                    _state.update { it.copy(loading = false) }
+                }
                 is ApiResult.BizError -> _state.update {
                     it.copy(loading = false, error = ErrorCodes.describe(result.code, result.message))
                 }
@@ -125,6 +147,14 @@ fun LoginScreen(viewModel: LoginViewModel = hiltViewModel()) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = state.remember, onCheckedChange = viewModel::onRemember)
+            Text("记住账号密码（下次免输入）")
+        }
 
         TextButton(
             onClick = viewModel::toggleServer,

@@ -1,6 +1,18 @@
 /** 通话 REST：POST /calls/token、POST /calls/report、GET /calls、GET /calls/:id。 */
 
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  ParseIntPipe,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { ROLE } from '@keimai/shared';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireRoles } from '../../common/decorators/roles.decorator';
@@ -52,6 +64,58 @@ export class CallController {
       toMs,
       limit,
     }), user);
+  }
+
+  /** CH-54：沟通记录统计（与列表同源筛选与数据范围）。必须声明在 @Get(':id') 之前。 */
+  /** CH-56：上传通话录音（原始音频二进制，Content-Type: audio/*）。 */
+  @Post(':id/recording')
+  @RequireRoles(ROLE.SALES, ROLE.SUPERVISOR, ROLE.ADMIN)
+  public async uploadRecording(
+    @Param('id', ParseIntPipe) id: number,
+    @Headers('content-type') contentType: string | undefined,
+    @Headers('x-recording-duration-sec') durationSec: string | undefined,
+    @Body() body: unknown,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<unknown> {
+    const audio = Buffer.isBuffer(body) ? body : Buffer.alloc(0);
+    const sec = Number.parseInt(durationSec ?? '0', 10);
+    return this.reports.saveRecording(
+      id,
+      user,
+      audio,
+      contentType ?? '',
+      Number.isFinite(sec) ? sec : 0,
+    );
+  }
+
+  /** CH-56：读取通话录音（鉴权 + 数据范围 + Range 支持）。必须声明在 @Get(':id') 之前。 */
+  @Get(':id/recording')
+  @RequireRoles(ROLE.SALES, ROLE.SUPERVISOR, ROLE.ADMIN)
+  public async recording(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: Request,
+    @Res() res: Response,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<void> {
+    const rec = await this.reports.recordingOf(id, user);
+    res.setHeader('Content-Type', rec.mime);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    const range = req.headers.range;
+    const match = typeof range === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+    if (match !== null && rec.size > 0) {
+      const start = match[1] === '' ? 0 : Number(match[1]);
+      const end = match[2] === '' ? rec.size - 1 : Math.min(Number(match[2]), rec.size - 1);
+      if (Number.isInteger(start) && Number.isInteger(end) && start <= end && start < rec.size) {
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${rec.size}`);
+        res.setHeader('Content-Length', end - start + 1);
+        res.end(rec.buffer.subarray(start, end + 1));
+        return;
+      }
+    }
+    res.setHeader('Content-Length', rec.size);
+    res.end(rec.buffer);
   }
 
   /** CH-54：沟通记录统计（与列表同源筛选与数据范围）。必须声明在 @Get(':id') 之前。 */

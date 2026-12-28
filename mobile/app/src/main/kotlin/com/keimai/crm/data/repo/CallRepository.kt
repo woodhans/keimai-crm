@@ -10,8 +10,12 @@ import com.keimai.crm.core.net.CallRedialRequest
 import com.keimai.crm.core.net.CallReportResponse
 import com.keimai.crm.core.net.CallSessionDto
 import com.keimai.crm.core.net.CallTokenResponse
+import com.keimai.crm.core.net.RecordingUploadResponse
 import com.keimai.crm.core.net.TokenStore
 import com.keimai.crm.core.net.callApi
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.asRequestBody
+import java.io.File
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
@@ -52,6 +56,21 @@ class CallRepository @Inject constructor(
 
     suspend fun report(request: CallReportRequest): ApiResult<CallReportResponse> =
         callApi { api.callReport(request) }
+
+    /** CH-56：上传通话录音二进制，入库后可在沟通记录中播放。 */
+    suspend fun uploadRecording(
+        callSessionId: Long,
+        file: File,
+        mime: String,
+        durationSec: Int,
+    ): ApiResult<RecordingUploadResponse> = callApi {
+        api.uploadRecording(
+            callSessionId,
+            mime,
+            durationSec,
+            file.asRequestBody(mime.toMediaType()),
+        )
+    }
 
     /** V2.3：通话备注；空串表示清空。 */
     suspend fun updateNote(callSessionId: Long, note: String): ApiResult<CallNoteResponse> = callApi {

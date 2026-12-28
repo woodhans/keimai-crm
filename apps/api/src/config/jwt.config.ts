@@ -1,6 +1,6 @@
 /**
  * JWT 与报文签名配置。
- * access 2h / refresh 7d，refresh 旋转 + Redis 黑名单即时失效（V1.0 沿用）。
+ * access 2h / refresh 365d（CH-56 长效登录：旋转续期，仅手动登出失效）。
  * 报文签名 nonce 由登录后 GET /auth/nonce 下发、刷新时轮换，绝不硬编码。
  */
 
@@ -25,7 +25,7 @@ export function loadJwtConfig(env: NodeJS.ProcessEnv = process.env): JwtConfig {
     accessSecret: env.JWT_ACCESS_SECRET ?? '',
     refreshSecret: env.JWT_REFRESH_SECRET ?? '',
     accessTtl: env.JWT_ACCESS_TTL ?? '2h',
-    refreshTtl: env.JWT_REFRESH_TTL ?? '7d',
+    refreshTtl: env.JWT_REFRESH_TTL ?? '365d',
     issuer: 'keimai-crm',
     audience: 'keimai-clients',
     nonceInfo: SIGNING_INFO,

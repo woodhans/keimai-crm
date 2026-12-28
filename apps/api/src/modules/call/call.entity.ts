@@ -82,6 +82,8 @@ export class CallSessionEntity {
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'note_updated_at' })
   noteUpdatedAt!: Date | null;
   @Column({ type: 'bigint', nullable: true, name: 'note_updated_by' }) noteUpdatedBy!: number | null;
+  /** CH-56：录音是否已入库（音频二进制见 call_recording）。 */
+  @Column({ type: 'tinyint', default: 0, name: 'has_recording' }) hasRecording!: number;
   @Column({ type: 'varchar', length: 12 }) direction!: string;
   @Column({ type: 'datetime', precision: 3, name: 'dial_at' })
   @Index('idx_sales_date')
@@ -140,4 +142,21 @@ export class CallSessionEntity {
     string | null;
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' }) createdAt!: Date;
   @UpdateDateColumn({ type: 'datetime', precision: 3, name: 'updated_at' }) updatedAt!: Date;
+}
+
+/** CH-56：通话录音二进制存储；与 call_session 一一对应。 */
+@Entity('call_recording')
+export class CallRecordingEntity {
+  @PrimaryGeneratedColumn({ type: 'bigint' }) id!: number;
+
+  @Column({ type: 'bigint', name: 'call_session_id' })
+  @Index('uk_call_session', { unique: true })
+  callSessionId!: number;
+
+  @Column({ type: 'varchar', length: 64, default: 'audio/mp4' }) mime!: string;
+  @Column({ type: 'bigint', name: 'file_size' }) fileSize!: number;
+  @Column({ type: 'int', default: 0, name: 'duration_sec' }) durationSec!: number;
+  @Column({ type: 'longblob', name: 'audio_blob' }) audioBlob!: Buffer;
+  @Column({ type: 'bigint', nullable: true, name: 'uploaded_by' }) uploadedBy!: number | null;
+  @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' }) createdAt!: Date;
 }

@@ -127,10 +127,10 @@ describe('refresh 旋转与登出', () => {
     });
   });
 
-  it('拉黑 TTL 覆盖 refresh 有效期（7d = 604800s）', async () => {
+  it('拉黑 TTL 覆盖 refresh 有效期（CH-56 默认 365d = 31536000s）', async () => {
     const { svc, guard } = makeRefreshService();
     await svc.logout('t1');
 
-    expect(guard.revoke).toHaveBeenCalledWith('t1', 604800);
+    expect(guard.revoke).toHaveBeenCalledWith('t1', 31536000);
   });
 });

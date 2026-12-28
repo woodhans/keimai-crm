@@ -27,10 +27,12 @@ async function bootstrap(): Promise<void> {
   //   注：useBodyParser 定义在 NestApplication 类上，create() 的静态类型 INestApplication
   //   未声明它，故用最小类型断言；运行时该实例确实提供此方法（已核实 prototype）。
   const withParser = app as unknown as {
-    useBodyParser: (type: 'json' | 'urlencoded', opts: Record<string, unknown>) => void;
+    useBodyParser: (type: 'json' | 'urlencoded' | 'raw', opts: Record<string, unknown>) => void;
   };
   withParser.useBodyParser('json', { limit: '10mb' });
   withParser.useBodyParser('urlencoded', { limit: '10mb', extended: true });
+  // CH-56：通话录音以原始音频二进制上传，body-parser.raw 解析为 Buffer。
+  withParser.useBodyParser('raw', { type: 'audio/*', limit: '20mb' });
 
   app.setGlobalPrefix(config.globalPrefix);
   // ★ 必须注册全局 ValidationPipe：所有 DTO 已用 class-validator 声明

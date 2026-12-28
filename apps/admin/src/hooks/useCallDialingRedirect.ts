@@ -1,5 +1,5 @@
 /**
- * CH-53：同账号 APP 拨号 → PC 自动跳转客户资料详情。
+ * CH-56：同账号 APP 拨号 → PC 自动跳转公共池客户详情。
  *
  * 依赖 useWsEvent 的全局订阅（零新增 socket）；只响应 payload.salesId === 当前登录用户，
  * 且受「拨号自动跳转」开关控制（默认开启）。判定逻辑见 callDialingBus.ts。
@@ -30,7 +30,7 @@ export function useCallDialingRedirect(): void {
       ) {
         return;
       }
-      navigate(`/customers?open=${envelope.payload.customerId}`);
+      navigate(`/pool?open=${envelope.payload.customerId}`);
     });
   }, [navigate, user]);
 }

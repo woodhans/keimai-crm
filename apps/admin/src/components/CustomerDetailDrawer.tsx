@@ -4,12 +4,13 @@
  * 「编辑手机号」仍仅 ADMIN（后端 @RequireRoles(ADMIN)）。
  */
 
-import { Button, Descriptions, Drawer, Input, Modal, Space, Tabs, Tag, Typography, message } from 'antd';
+import { Button, Descriptions, Divider, Drawer, Input, Modal, Space, Tabs, Tag, Typography, message } from 'antd';
 import { useState, type ReactElement } from 'react';
 import { ROLE, roleAllows, canReadPlainPhoneForCustomer } from '@keimai/shared';
 import { updateCustomerPhones, type CustomerDetail } from '../api/customer';
 import { BizError } from '../api/client';
 import { useAuthStore } from '../stores/auth';
+import { CustomerCommunicationRecords } from './CustomerCommunicationRecords';
 
 const { Text } = Typography;
 
@@ -183,6 +184,10 @@ export function CustomerDetailDrawer({
             </Descriptions.Item>
           </Descriptions>
           {plainTab.length > 0 && <Tabs style={{ marginTop: 16 }} items={plainTab} />}
+          <Divider orientation="left" style={{ marginTop: 16 }}>
+            沟通记录
+          </Divider>
+          <CustomerCommunicationRecords customerId={detail.id} />
         </>
       )}
 

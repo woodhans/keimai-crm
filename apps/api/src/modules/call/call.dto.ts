@@ -152,6 +152,9 @@ export interface CallSessionListItem {
   readonly ownershipValid: number;
   /** V2.3：实际拨打号码脱敏串；老记录为 null。 */
   readonly dialedPhoneMask: string | null;
+  /** CH-56：录音是否已入库，有则提供鉴权播放地址。 */
+  readonly hasRecording: boolean;
+  readonly recordingUrl: string | null;
   readonly note: string | null;
   readonly noteUpdatedAt: Date | null;
   readonly noteUpdatedBy: number | null;
