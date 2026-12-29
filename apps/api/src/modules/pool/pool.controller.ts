@@ -1,6 +1,8 @@
 /** 公共池入口。与 customer 模块的 /customers/pool、/claim 协作，不重复实现抢领。 */
 
 import { Controller, Get, Query } from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../../common/guards/roles.guard';
 import { parsePageParam, withPagination } from '../../common/pagination';
 import { PoolService } from './pool.service';
 
@@ -16,6 +18,7 @@ export class PoolController {
     @Query('keyword') keyword?: string,
     @Query('registeredAddress') registeredAddress?: string,
     @Query('industry') industry?: string,
+    @CurrentUser() user?: AuthenticatedUser,
   ): Promise<unknown> {
     const page = parsePageParam(pageRaw);
     const pageSize = parsePageParam(pageSizeRaw);
@@ -25,6 +28,7 @@ export class PoolController {
     const source = this.pool.list(
       paged ? 500 : limit === undefined ? 200 : Math.min(Number(limit), 500),
       { keyword, registeredAddress, industry },
+      user,
     );
     return withPagination(source, { page, pageSize });
   }

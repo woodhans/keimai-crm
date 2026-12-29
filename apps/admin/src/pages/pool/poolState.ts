@@ -64,15 +64,23 @@ export function clearPoolViewState(fallbackPageSize = 20): void {
 }
 
 /**
- * CH-59：公共池手机号只取明文，绝不回退到脱敏 phones / phoneMask。
- * 兼容服务端同时下发 phonePlainList 与 phonePlain 两种形式。
+ * CH-59：公共池手机号只取明文，任何含 * 的脱敏串一律不展示。
+ * 依次兼容 phonePlainList / phonePlain / phones / phoneMask 四种下发形式。
  */
 export function poolPhoneLines(row: {
   readonly phonePlain?: string | null;
   readonly phonePlainList?: readonly string[];
+  readonly phoneMask?: string | null;
+  readonly phones?: readonly string[];
 }): readonly string[] {
-  const list = (row.phonePlainList ?? []).filter((v) => v.length > 0);
-  if (list.length > 0) return list;
-  const plain = row.phonePlain?.trim() ?? '';
-  return plain === '' ? [] : plain.split(';').map((v) => v.trim()).filter((v) => v.length > 0);
+  const clean = (values: readonly string[]): readonly string[] =>
+    values.map((v) => v.trim()).filter((v) => v.length > 0 && !v.includes('*'));
+  const split = (value: string | null | undefined): readonly string[] =>
+    value === null || value === undefined ? [] : clean(value.split(';'));
+  return [
+    clean(row.phonePlainList ?? []),
+    split(row.phonePlain),
+    clean(row.phones ?? []),
+    split(row.phoneMask),
+  ].find((list) => list.length > 0) ?? [];
 }

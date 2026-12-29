@@ -72,8 +72,10 @@ describe('CH-59 公共池手机号只显明文', () => {
       .toEqual(['13800001111', '13900002222']);
   });
 
-  it('无明文时返回空数组，绝不回退到脱敏串', () => {
+  it('仅下发明文 phoneMask/phones 时也能显示，含 * 一律过滤', () => {
+    expect(poolPhoneLines({ phoneMask: '18974705588', phones: ['18974705588'] }))
+      .toEqual(['18974705588']);
+    expect(poolPhoneLines({ phoneMask: '181****1316', phones: ['181****1316'] })).toEqual([]);
     expect(poolPhoneLines({})).toEqual([]);
-    expect(poolPhoneLines({ phonePlain: null, phonePlainList: [] })).toEqual([]);
   });
 });
