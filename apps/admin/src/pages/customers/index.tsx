@@ -338,12 +338,14 @@ export function CustomersPage(): ReactElement {
   ];
 
   return (
-    <Spin
-      fullscreen
-      spinning={importing}
-      tip="正在导入客户数据，请稍候（请勿关闭页面）…"
-    >
-    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+    <>
+      {/* CH-62 修复：antd Spin fullscreen 不渲染 children，必须与页面内容并列，不能包裹页面。 */}
+      <Spin
+        fullscreen
+        spinning={importing}
+        tip="正在导入客户数据，请稍候（请勿关闭页面）…"
+      />
+      <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Card
         title={<Title level={4}>客户资料</Title>}
         extra={
@@ -533,7 +535,7 @@ export function CustomersPage(): ReactElement {
           />
         </Space>
       </Modal>
-    </Space>
-    </Spin>
+      </Space>
+    </>
   );
 }
