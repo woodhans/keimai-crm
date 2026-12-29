@@ -4,10 +4,10 @@
  * 「编辑手机号」仍仅 ADMIN（后端 @RequireRoles(ADMIN)）。
  */
 
-import { Button, Descriptions, Divider, Drawer, Input, Modal, Space, Tabs, Tag, Typography, message } from 'antd';
+import { Button, Descriptions, Divider, Drawer, Input, Modal, Space, Tag, Typography, message } from 'antd';
 import { useState, type ReactElement } from 'react';
 import { ROLE, roleAllows, canReadPlainPhoneForCustomer } from '@keimai/shared';
-import { updateCustomerPhones, type CustomerDetail } from '../api/customer';
+import { updateCustomerPhones, updateCustomerRemark, type CustomerDetail } from '../api/customer';
 import { BizError } from '../api/client';
 import { useAuthStore } from '../stores/auth';
 import { CustomerCommunicationRecords } from './CustomerCommunicationRecords';
@@ -90,29 +90,8 @@ export function CustomerDetailDrawer({
   const [saving, setSaving] = useState<boolean>(false);
   const [phoneDraft, setPhoneDraft] = useState<string>('');
   const [moreDraft, setMoreDraft] = useState<string>('');
-
-  const plainTab =
-    canPlain && detail !== null
-      ? [
-          {
-            key: 'plain',
-            label: '明文手机号',
-            children: (
-              <Space direction="vertical" size={2}>
-                {detail.phonePlainList.length === 0 ? (
-                  <Text>{detail.phonePlain ?? '—'}</Text>
-                ) : (
-                  detail.phonePlainList.map((phone, index) => (
-                    <Text key={`${phone}-${index}`} copyable>
-                      手机号{index + 1}：{phone}
-                    </Text>
-                  ))
-                )}
-              </Space>
-            ),
-          },
-        ]
-      : [];
+  const [editingRemark, setEditingRemark] = useState<boolean>(false);
+  const [remarkDraft, setRemarkDraft] = useState<string>('');
 
   function startEdit(): void {
     if (detail === null) return;
@@ -143,6 +122,27 @@ export function CustomerDetailDrawer({
     }
   }
 
+  function startEditRemark(): void {
+    if (detail === null) return;
+    setRemarkDraft(detail.remark ?? '');
+    setEditingRemark(true);
+  }
+
+  async function saveRemark(): Promise<void> {
+    if (detail === null) return;
+    setSaving(true);
+    try {
+      await updateCustomerRemark(detail.id, remarkDraft);
+      message.success('备注已保存');
+      setEditingRemark(false);
+      onChanged?.();
+    } catch (error: unknown) {
+      message.error(error instanceof BizError ? error.message : '保存备注失败');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <Drawer
       title="客户详情"
@@ -150,11 +150,17 @@ export function CustomerDetailDrawer({
       width={560}
       onClose={onClose}
       extra={
-        canEditPhone &&
         detail !== null && (
-          <Button size="small" onClick={startEdit}>
-            编辑手机号
-          </Button>
+          <Space size="small">
+            <Button size="small" onClick={startEditRemark}>
+              编辑备注
+            </Button>
+            {canEditPhone && (
+              <Button size="small" onClick={startEdit}>
+                编辑手机号
+              </Button>
+            )}
+          </Space>
         )
       }
     >
@@ -163,7 +169,10 @@ export function CustomerDetailDrawer({
           <Descriptions column={1} bordered size="small">
             <Descriptions.Item label="ID">{detail.id}</Descriptions.Item>
             <Descriptions.Item label="法定代表人">{detail.name}</Descriptions.Item>
-            {phoneDescriptionItems('手机号', detail.phones)}
+            {phoneDescriptionItems(
+              '手机号',
+              canPlain && detail.phonePlainList.length > 0 ? detail.phonePlainList : detail.phones,
+            )}
             <Descriptions.Item label="企业名称">{detail.company ?? '—'}</Descriptions.Item>
             <Descriptions.Item label="成立日期">{detail.establishDate ?? '—'}</Descriptions.Item>
             <Descriptions.Item label="公司地址">
@@ -183,7 +192,6 @@ export function CustomerDetailDrawer({
               {statusTag(detail.status, STATUS_META)} / {detail.version}
             </Descriptions.Item>
           </Descriptions>
-          {plainTab.length > 0 && <Tabs style={{ marginTop: 16 }} items={plainTab} />}
           <Divider orientation="left" style={{ marginTop: 16 }}>
             沟通记录
           </Divider>
@@ -219,6 +227,27 @@ export function CustomerDetailDrawer({
             onChange={(event): void => setMoreDraft(event.target.value)}
           />
         </Space>
+      </Modal>
+
+      <Modal
+        title="编辑客户备注"
+        open={editingRemark}
+        confirmLoading={saving}
+        onOk={(): void => {
+          void saveRemark();
+        }}
+        onCancel={(): void => setEditingRemark(false)}
+        okText="保存"
+        cancelText="取消"
+      >
+        <Input.TextArea
+          rows={4}
+          maxLength={128}
+          showCount
+          placeholder="填写客户备注（最多 128 字）"
+          value={remarkDraft}
+          onChange={(event): void => setRemarkDraft(event.target.value)}
+        />
       </Modal>
     </Drawer>
   );

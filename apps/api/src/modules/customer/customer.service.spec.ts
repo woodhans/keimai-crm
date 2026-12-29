@@ -16,6 +16,10 @@ function makeService(overrides: {
   poolRows?: Row[];
 }): {
   service: CustomerService;
+  customers: {
+    findOne: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+  };
   logs: { save: ReturnType<typeof vi.fn> };
   whereClauses: string[];
   setCalls: unknown[];
@@ -75,7 +79,7 @@ function makeService(overrides: {
     { publish: vi.fn().mockResolvedValue(undefined) } as never,
     { find: vi.fn().mockResolvedValue([]) } as never,
   );
-  return { service, logs, whereClauses, setCalls, updateCalls };
+  return { service, customers, logs, whereClauses, setCalls, updateCalls };
 }
 
 describe('客户详情明文手机号（所有角色可见）且必记日志', () => {
@@ -488,5 +492,27 @@ describe('CH-51 所属行业去重列表', () => {
       'c.industry IS NOT NULL AND TRIM(c.industry) <> :empty',
       { empty: '' },
     );
+  });
+});
+
+describe('CH-57 客户详情备注编辑', () => {
+  it('更新备注并写审计，超过 128 字截断', async () => {
+    const { service, customers, logs } = makeService({});
+    customers.findOne = vi.fn().mockResolvedValue({ id: 12 });
+    customers.update = vi.fn().mockResolvedValue(undefined);
+
+    const res = await service.updateRemark(12, '  已联系，意向较强  ', 4);
+    expect(res).toEqual({ customerId: 12, remark: '已联系，意向较强' });
+    expect(customers.update).toHaveBeenCalledWith(12, { remark: '已联系，意向较强' });
+    expect(logs.save).toHaveBeenCalledTimes(1);
+
+    await service.updateRemark(12, 'x'.repeat(200), 4);
+    expect(customers.update).toHaveBeenLastCalledWith(12, { remark: 'x'.repeat(128) });
+  });
+
+  it('客户不存在返回 40401', async () => {
+    const { service, customers } = makeService({});
+    customers.findOne = vi.fn().mockResolvedValue(null);
+    await expect(service.updateRemark(999, 'note', 4)).rejects.toMatchObject({ code: 40401 });
   });
 });

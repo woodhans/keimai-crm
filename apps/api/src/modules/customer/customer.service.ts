@@ -403,6 +403,20 @@ export class CustomerService {
     return { items, total, page, pageSize };
   }
 
+  /** CH-57：编辑客户详情备注（不含敏感字段，改动记审计）。 */
+  public async updateRemark(
+    id: number,
+    remark: string,
+    operatorId: number,
+  ): Promise<{ readonly customerId: number; readonly remark: string }> {
+    const row = await this.customers.findOne({ where: { id }, select: { id: true } });
+    if (row === null) throw new BizException(ERROR_CODE.NOT_FOUND);
+    const text = remark.trim().slice(0, 128);
+    await this.customers.update(id, { remark: text });
+    await this.audit(operatorId, 'CUSTOMER_REMARK_UPDATED', id, { customerId: id, remark: text });
+    return { customerId: id, remark: text };
+  }
+
   /** 抢领：原子条件更新，冲突 40910；冷却 40911 由来源业务员维度判定。 */
   public async claim(
     id: number,

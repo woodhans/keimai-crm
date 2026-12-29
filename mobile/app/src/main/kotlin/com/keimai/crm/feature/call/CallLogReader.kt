@@ -86,6 +86,8 @@ class CallLogReader @Inject constructor(
         }
 
         var fallback: CallLogRow? = null
+        var tailMatch: CallLogRow? = null
+        var positiveMatch: CallLogRow? = null
         val cursor = runCatching {
             context.contentResolver.query(CallLog.Calls.CONTENT_URI, projection, queryArgs, null)
         }.getOrNull() ?: return null
@@ -105,10 +107,15 @@ class CallLogReader @Inject constructor(
                     phoneAccountComponent = rows.getString(5),
                 )
                 if (fallback == null) fallback = row
-                if (phoneTail != null && matchesTail(row.number, phoneTail)) return row
+                if (phoneTail != null && matchesTail(row.number, phoneTail)) {
+                    // CH-57：拨号瞬间系统可能先落一条 duration=0 的呼出行，
+                    // 真正接通的时长稍后才回填；优先取同号码中时长 > 0 的记录。
+                    if (row.durationSec > 0 && positiveMatch == null) positiveMatch = row
+                    if (tailMatch == null) tailMatch = row
+                }
             }
         }
-        return fallback
+        return positiveMatch ?: tailMatch ?: fallback
     }
 
     /** 监听系统通话记录变化；用于在记录落库后立刻触发采集。 */

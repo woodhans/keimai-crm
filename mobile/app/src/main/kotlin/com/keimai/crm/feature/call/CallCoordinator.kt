@@ -8,7 +8,6 @@ import android.database.ContentObserver
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.provider.CallLog
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.keimai.crm.core.config.AppConfig
@@ -40,7 +39,6 @@ import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.abs
 
 /** 拨号与采集的对外状态。 */
 sealed interface CallUiState {
@@ -95,6 +93,8 @@ class CallCoordinator @Inject constructor(
         var endedAtMs: Long? = null,
         /** 是否已观察到 RINGING/OFFHOOK；用于忽略 listen() 注册时的初始 IDLE。 */
         var sawActiveState: Boolean = false,
+        /** 是否已观察到 OFFHOOK 后的 IDLE（通话真正结束）。 */
+        var callEnded: Boolean = false,
         var observer: ContentObserver? = null,
         var resolving: Boolean = false,
     )
@@ -200,7 +200,10 @@ class CallCoordinator @Inject constructor(
         active = call
         startForegroundService()
         startStateWatcher(call)
-        call.observer = callLog.observe { scope.launch { resolve() } }
+        // CH-57：CallLog 变化不再无条件 resolve —— 拨号瞬间会先落一条 0 秒呼出行，
+        // 过早收敛会把真实通话误报为 0 秒并中断录音/监听。
+        call.observer = callLog.observe { scope.launch { onCallLogChanged(call) } }
+        startWatchLoop(call)
         _state.value = CallUiState.Dialing(customerName)
 
         if (!launchDialer(issued.phone)) {
@@ -246,9 +249,45 @@ class CallCoordinator @Inject constructor(
                     // PhoneStateListener 注册时会立即回调当前 IDLE，不能当成通话结束。
                     if (!call.sawActiveState) return@start
                     if (call.endedAtMs == null) call.endedAtMs = System.currentTimeMillis()
+                    call.callEnded = true
                     scope.launch { resolve() }
                 }
             }
+        }
+    }
+
+    /** CallLog 变化仅在通话已结束或已录到正时长时才触发收敛。 */
+    private suspend fun onCallLogChanged(call: ActiveCall) {
+        if (active !== call || call.resolving) return
+        val row = callLog.readLatestOutgoing(call.session.dialAtMs, call.session.phoneTail)
+        if (call.callEnded || (row != null && row.durationSec > 0)) resolve()
+    }
+
+    /**
+     * CH-57：通话期间轮询采集兜底。
+     * 部分 ROM 的 CallLog 时长在挂断后才回填，且 PhoneStateListener 可能不回调 IDLE；
+     * 「连续两次轮询到相同正时长」或「观察到 IDLE」才收敛，避免把进行中的通话截断为 0 秒。
+     */
+    private fun startWatchLoop(call: ActiveCall) {
+        scope.launch {
+            var lastPositiveSec: Int? = null
+            val deadline = System.currentTimeMillis() + MAX_CALL_MONITOR_MS
+            while (active === call && !call.resolving && System.currentTimeMillis() < deadline) {
+                delay(WATCH_INTERVAL_MS)
+                if (active !== call || call.resolving) break
+                val row = callLog.readLatestOutgoing(call.session.dialAtMs, call.session.phoneTail)
+                val timerSec = timerDurationSec(call)
+                val posSec = listOfNotNull(
+                    row?.durationSec?.takeIf { it > 0 },
+                    timerSec?.takeIf { it > 0 },
+                ).maxOrNull()
+                if (call.callEnded || (posSec != null && posSec == lastPositiveSec)) {
+                    resolve()
+                    break
+                }
+                lastPositiveSec = posSec
+            }
+            if (active === call && !call.resolving) resolve()
         }
     }
 
@@ -269,11 +308,16 @@ class CallCoordinator @Inject constructor(
         if (call.resolving) return@withLock
         call.resolving = true
         try {
-            // CH-56：先停止并封存录音，再上报通话；录音随上报成功入库。
-            recordings.stop(call.session.callToken)
+            // CH-56：先停止并封存录音，再上报通话；录音实测时长作为时长采集的第三来源。
+            val recording = recordings.stop(call.session.callToken)
             val row = readCallLogWithRetry(call.session.dialAtMs, call.session.phoneTail)
             val timerSec = timerDurationSec(call)
-            val collected = decide(row, timerSec, call.session)
+                ?: recording?.durationSec?.takeIf { it > 0 }
+            // CH-57：拨号瞬间 0 秒 CallLog 行不得提前结束采集；只有真正 IDLE 或采到正时长才上报。
+            val effectiveSec = maxOf(row?.durationSec ?: 0, timerSec ?: 0)
+            val elapsed = System.currentTimeMillis() - call.session.dialAtMs
+            if (!call.callEnded && effectiveSec == 0 && elapsed < MAX_CALL_MONITOR_MS) return@withLock
+            val collected = CallCollectDecider.decide(row, timerSec, call.session)
             // CH-54：未采集到 CallLog / 自计时（未接通、被拒、权限受限）时仍以 0 秒呼出上报，
             // 保证每次拨号都在「沟通记录」留痕（判定为无效沟通、不计绩效）。
             val effective = collected ?: CallReportFactory.fallbackUnconnected(System.currentTimeMillis())
@@ -314,7 +358,7 @@ class CallCoordinator @Inject constructor(
                 }
                 continue
             }
-            val collected = decide(callLogRow, null, row) ?: continue
+            val collected = CallCollectDecider.decide(callLogRow, null, row) ?: continue
             enqueue(row, collected)
             sessions.delete(row.clientRequestId)
         }
@@ -363,49 +407,6 @@ class CallCoordinator @Inject constructor(
         return ((ended - answered) / 1000L).toInt()
     }
 
-    private fun decide(
-        row: CallLogRow?,
-        timerSec: Int?,
-        session: OpenCallSessionEntity,
-    ): CollectedCall? {
-        if (row == null && timerSec == null) return null
-        val direction = when (row?.type) {
-            CallLog.Calls.INCOMING_TYPE -> CallReportFactory.DIRECTION_INCOMING
-            CallLog.Calls.MISSED_TYPE -> CallReportFactory.DIRECTION_MISSED
-            else -> CallReportFactory.DIRECTION_OUTGOING
-        }
-        return when {
-            row != null && timerSec != null -> CollectedCall(
-                callDateMs = row.dateMs,
-                // 方案 A 为准，方案 B 只做交叉校验。
-                durationSec = row.durationSec,
-                direction = direction,
-                dataSource = CallReportFactory.SOURCE_CALLLOG,
-                confidence = if (abs(row.durationSec - timerSec) <= CROSS_CHECK_TOLERANCE_SEC) {
-                    CallReportFactory.CONFIDENCE_HIGH
-                } else {
-                    CallReportFactory.CONFIDENCE_MEDIUM
-                },
-            )
-
-            row != null -> CollectedCall(
-                callDateMs = row.dateMs,
-                durationSec = row.durationSec,
-                direction = direction,
-                dataSource = CallReportFactory.SOURCE_CALLLOG,
-                confidence = CallReportFactory.CONFIDENCE_MEDIUM,
-            )
-
-            else -> CollectedCall(
-                callDateMs = session.dialAtMs,
-                durationSec = timerSec ?: 0,
-                direction = CallReportFactory.DIRECTION_OUTGOING,
-                dataSource = CallReportFactory.SOURCE_APP_TIMER,
-                confidence = CallReportFactory.CONFIDENCE_MEDIUM,
-            )
-        }
-    }
-
     private suspend fun signingKey(): ByteArray {
         if (store.signNonce.isNullOrBlank()) refresher.fetchNonce()
         val nonce = store.signNonce?.takeIf { it.isNotBlank() } ?: FALLBACK_NONCE
@@ -439,8 +440,10 @@ class CallCoordinator @Inject constructor(
     private companion object {
         /** 指数退避（毫秒）：0 → 400 → 1000 → 2500 → 5000，覆盖系统落库延迟。 */
         val RETRY_DELAYS_MS = longArrayOf(0L, 400L, 1_000L, 2_500L, 5_000L)
-        const val CROSS_CHECK_TOLERANCE_SEC = 3
         const val STALE_SESSION_MS = 30 * 60 * 1000L
+        /** CH-57：通话采集轮询间隔与最长等待（覆盖长通话，超时后按 0 秒兜底收敛）。 */
+        const val WATCH_INTERVAL_MS = 2_000L
+        const val MAX_CALL_MONITOR_MS = 30 * 60 * 1000L
         /** nonce 拉取失败时的占位：服务端当前不校验 checksum（issues/003）。 */
         const val FALLBACK_NONCE = "km-nonce-unavailable"
     }

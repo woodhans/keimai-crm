@@ -141,6 +141,14 @@ export function updateCustomerPhones(
   return apiPost<UpdatePhonesResponse>(`/customers/${id}/phones`, body);
 }
 
+/** CH-57：编辑客户详情备注（公共池 / 客户资料详情共用）。 */
+export function updateCustomerRemark(
+  id: number,
+  remark: string,
+): Promise<{ readonly customerId: number; readonly remark: string }> {
+  return apiPost(`/customers/${id}/remark`, { remark });
+}
+
 export function claimCustomer(
   id: number,
   body: CustomerClaimRequest,

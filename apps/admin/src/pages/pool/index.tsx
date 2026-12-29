@@ -21,6 +21,11 @@ import { listPoolItemsPaged, type PoolItem } from '../../api/pool';
 import { BizError } from '../../api/client';
 import { CustomerDetailDrawer } from '../../components/CustomerDetailDrawer';
 import { useWsEvent } from '../../hooks/useWsEvent';
+import {
+  clearPoolViewState,
+  readPoolViewState,
+  savePoolViewState,
+} from './poolState';
 
 const { Paragraph, Text } = Typography;
 
@@ -43,12 +48,18 @@ export function PoolPage(): ReactElement {
   const [detailOpen, setDetailOpen] = useState<boolean>(false);
   const [trajectory, setTrajectory] = useState<readonly TrajectoryItem[]>([]);
   const [trajectoryOpen, setTrajectoryOpen] = useState<boolean>(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [nameFilter, setNameFilter] = useState<string>('');
-  const [addressFilter, setAddressFilter] = useState<string>('');
-  const [industryFilter, setIndustryFilter] = useState<string>('');
+  /** CH-57：恢复上次筛选条件与页码（离开页面再回来无须重新筛选）。 */
+  const initialView = useMemo(() => readPoolViewState(DEFAULT_PAGE_SIZE), []);
+  const [page, setPage] = useState(initialView.page);
+  const [pageSize, setPageSize] = useState<number>(initialView.pageSize);
+  const [nameFilter, setNameFilter] = useState<string>(initialView.nameFilter);
+  const [addressFilter, setAddressFilter] = useState<string>(initialView.addressFilter);
+  const [industryFilter, setIndustryFilter] = useState<string>(initialView.industryFilter);
   const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    savePoolViewState({ page, pageSize, nameFilter, addressFilter, industryFilter });
+  }, [page, pageSize, nameFilter, addressFilter, industryFilter]);
 
   const handleWsEvent = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: ['pool'] });
@@ -257,10 +268,12 @@ export function PoolPage(): ReactElement {
           {(nameFilter !== '' || addressFilter !== '' || industryFilter !== '') && (
             <Button
               onClick={(): void => {
+                clearPoolViewState(DEFAULT_PAGE_SIZE);
                 setNameFilter('');
                 setAddressFilter('');
                 setIndustryFilter('');
                 setPage(1);
+                setPageSize(DEFAULT_PAGE_SIZE);
               }}
             >
               清空筛选
