@@ -152,8 +152,8 @@ function formatUtcDate(date: Date): string {
 export const customerImportRowSchema = z.object({
   /** 模板「法定代表人」→ customer.name；空值由服务端逐行判失败。 */
   name: z.string().max(64).default(''),
-  /** 模板「有效手机号」原始文本；格式判定在服务端逐行执行（normalizeImportPhone）。 */
-  phone: z.string().max(64).default(''),
+  /** CH-61：模板「有效手机号」原始文本，不设字数上限（企查查多号码行可达 255+ 字符）；格式判定在服务端逐行执行。 */
+  phone: z.string().default(''),
   wechatId: z.string().max(64).optional(),
   /** CH-59：客户备注不设字数上限。 */
   remark: z.string().default(''),

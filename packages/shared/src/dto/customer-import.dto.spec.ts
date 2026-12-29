@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  customerImportSchema,
   normalizeImportDate,
   normalizeImportMorePhones,
   normalizeImportPhone,
@@ -118,5 +119,18 @@ describe('normalizeImportDate', () => {
     expect(normalizeImportDate('待定')).toBeNull();
     expect(normalizeImportDate('2024')).toBeNull();
     expect(normalizeImportDate(undefined)).toBeNull();
+  });
+});
+
+describe('CH-61 有效手机号不设字数上限', () => {
+  it('255+ 字符多号码行通过契约校验并可由 normalizeImportPhones 全量提取', () => {
+    const phone = Array.from({ length: 24 }, (_, i) => `1380000${String(i).padStart(4, '0')}`).join(';');
+    expect(phone.length).toBeGreaterThan(255);
+    const parsed = customerImportSchema.parse({
+      importJobId: 'job-long-phone',
+      rows: [{ name: '张三', company: '示例公司', phone }],
+    });
+    expect(parsed.rows[0]?.phone).toBe(phone);
+    expect(normalizeImportPhones(phone)?.split(';').length).toBe(24);
   });
 });

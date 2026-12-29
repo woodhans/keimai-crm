@@ -3,6 +3,7 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { Response } from 'express';
 import { ERROR_CODE } from '@keimai/shared';
+import { ZodError } from 'zod';
 import { BizException } from './biz.exception';
 import { fail } from '../interceptors/response.interceptor';
 
@@ -14,6 +15,13 @@ export class BizExceptionFilter implements ExceptionFilter {
     const response = host.switchToHttp().getResponse<Response>();
     if (exception instanceof BizException) {
       response.status(200).json(fail(exception.code));
+      return;
+    }
+    // CH-61：zod 契约校验失败（如导入行超长）必须映射为 42201 并打印字段明细，
+    // 不能落入 50001 让前端误以为服务器内部崩溃。
+    if (exception instanceof ZodError) {
+      this.logger.error(`[ZOD_FAIL] ${JSON.stringify(exception.issues.slice(0, 8))}`);
+      response.status(200).json(fail(ERROR_CODE.VALIDATION_FAILED));
       return;
     }
     if (exception instanceof HttpException) {

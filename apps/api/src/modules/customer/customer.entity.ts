@@ -23,7 +23,8 @@ export class CustomerEntity {
   name!: string;
 
   /** AES-256-GCM 密文，永不出现在列表；详情仅按归属判定解密下发（ADMIN 全量 / 销售·主管仅自己名下与公共池）并留痕。 */
-  @Column({ type: 'varbinary', length: 256, name: 'phone_enc' })
+  /** CH-61：varbinary(2048) 容纳 255+ 字符多号码的 AES-GCM 密文。 */
+  @Column({ type: 'varbinary', length: 2048, name: 'phone_enc' })
   phoneEnc!: Buffer;
 
   /** HMAC-SHA256 盲索引（首个手机号），普通索引 idx_phone_hash；去重已改按 name+company。 */
@@ -31,8 +32,8 @@ export class CustomerEntity {
   @Index('idx_phone_hash')
   phoneHash!: string;
 
-  /** V2.2：多号脱敏后以「;」拼接，故由 VARCHAR(16) 放宽到 VARCHAR(255)。 */
-  @Column({ type: 'varchar', length: 255, name: 'phone_mask' })
+  /** CH-61：多号脱敏后以「;」拼接，改为 TEXT 不设长度上限。 */
+  @Column({ type: 'text', name: 'phone_mask' })
   phoneMask!: string;
 
   @Column({ type: 'varchar', length: 64, nullable: true, name: 'wechat_id' })
