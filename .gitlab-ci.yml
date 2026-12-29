@@ -88,3 +88,5 @@ android_build:
     - cd mobile
     # assembleRelease is gated on CI-injected signing material (D7).
     - sh gradlew :app:assembleDebug --console=plain
+    # CH-58：守护默认服务器地址，禁止回退到本地联调地址
+    - cd ../.. && python3 tests/verify_app_default_base_url.py

@@ -1,5 +1,11 @@
 import org.gradle.api.tasks.testing.Test
 
+/**
+ * CH-58：生产服务器地址唯一来源（不含 /api/v1 后缀由 TokenStore.normalizeBaseUrl 处理）。
+ * debug / release 共用同一默认值，禁止再写本机回环或内网占位地址。
+ */
+val defaultApiBaseUrl = System.getenv("KM_API_BASE_URL") ?: "https://www.chlszkj.com/api/v1"
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -19,7 +25,7 @@ android {
         applicationId = "com.keimai.crm"
         minSdk = 26
         targetSdk = 34
-        versionCode = 15
+        versionCode = 16
         versionName = "2.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -43,23 +49,15 @@ android {
             signingConfig = signingConfigs.getByName("enterprise")
             buildConfigField("String", "MIN_APP_VERSION", "\"2.1.0\"")
             buildConfigField("String", "TIMEZONE", "\"Asia/Shanghai\"")
-            // 正式环境走内网 HTTPS；由 CI 用 KM_API_BASE_URL 注入，不写死域名。
-            buildConfigField(
-                "String",
-                "API_BASE_URL",
-                "\"${System.getenv("KM_API_BASE_URL") ?: "https://crm.keimai.internal/api/v1"}\"",
-            )
+            // 生产地址统一由顶部 defaultApiBaseUrl 提供；CI 需要覆盖时仍可用 KM_API_BASE_URL。
+            buildConfigField("String", "API_BASE_URL", "\"$defaultApiBaseUrl\"")
         }
         debug {
             isMinifyEnabled = false
             buildConfigField("String", "MIN_APP_VERSION", "\"2.1.0\"")
             buildConfigField("String", "TIMEZONE", "\"Asia/Shanghai\"")
-            // 本地联调默认指向模拟器宿主机回环；真机请在「我的 → 服务器地址」里改成局域网 IP。
-            buildConfigField(
-                "String",
-                "API_BASE_URL",
-                "\"${System.getenv("KM_API_BASE_URL") ?: "http://10.0.2.2:8443/api/v1"}\"",
-            )
+            // debug 与 release 同默认生产地址；仅显式设置 KM_API_BASE_URL 才允许覆盖。
+            buildConfigField("String", "API_BASE_URL", "\"$defaultApiBaseUrl\"")
         }
     }
 
