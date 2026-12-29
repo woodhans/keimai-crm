@@ -134,3 +134,16 @@ describe('CH-61 有效手机号不设字数上限', () => {
     expect(normalizeImportPhones(phone)?.split(';').length).toBe(24);
   });
 });
+
+describe('CH-62 导入行数不设上限', () => {
+  it('6000 行请求通过契约校验', () => {
+    const rows = Array.from({ length: 6000 }, (_, i) => ({
+      name: `联系人${i}`,
+      company: `企业${i}`,
+      phone: '13800001111',
+      remark: '',
+    }));
+    const parsed = customerImportSchema.parse({ importJobId: 'job-6000', rows });
+    expect(parsed.rows.length).toBe(6000);
+  });
+});

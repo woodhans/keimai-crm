@@ -13,7 +13,7 @@ import type {
   CustomerRecycleRequest,
 } from '@keimai/shared';
 import type { Paginated } from '@keimai/shared';
-import { apiGet, apiPost } from './client';
+import { apiGet, apiPost, apiPostLong } from './client';
 
 export interface CustomerListItem {
   readonly id: number;
@@ -123,8 +123,9 @@ export function getTrajectory(id: number): Promise<readonly TrajectoryItem[]> {
   return apiGet<readonly TrajectoryItem[]>(`/customers/${id}/trajectory`);
 }
 
+/** CH-62：大批量导入最多可能耗时数分钟，仅此接口使用 5 分钟超时。 */
 export function importCustomers(body: CustomerImportRequest): Promise<CustomerImportResponse> {
-  return apiPost<CustomerImportResponse>('/customers/import', body);
+  return apiPostLong<CustomerImportResponse>('/customers/import', body);
 }
 
 /** V2.2：管理员修改有效手机号 / 更多电话（多号「;」分隔）。 */

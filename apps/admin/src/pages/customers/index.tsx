@@ -12,6 +12,7 @@ import {
   Modal,
   Select,
   Space,
+  Spin,
   Switch,
   Table,
   Typography,
@@ -73,6 +74,8 @@ export function CustomersPage(): ReactElement {
   const [assigneeId, setAssigneeId] = useState<number | null>(null);
   const [assignReason, setAssignReason] = useState<string>('');
   const [autoJump, setAutoJumpState] = useState<boolean>(readAutoJump);
+  /** CH-62：导入期间全页遮罩 + 屏蔽所有交互。 */
+  const [importing, setImporting] = useState<boolean>(false);
 
   /** 唯一刷新入口：WS 事件到达后令客户查询失效。 */
   const handleWsEvent = useCallback((): void => {
@@ -142,6 +145,8 @@ export function CustomersPage(): ReactElement {
   }
 
   async function handleImportFile(file: File): Promise<void> {
+    if (importing) return;
+    setImporting(true);
     try {
       const bytes: Uint8Array = new Uint8Array(await file.arrayBuffer());
       // 先定位表头行再映射：企查查导出第 1 行是免责声明，不能当表头用。
@@ -165,6 +170,8 @@ export function CustomersPage(): ReactElement {
       refresh();
     } catch (error: unknown) {
       reportError(error, '导入失败');
+    } finally {
+      setImporting(false);
     }
   }
 
@@ -331,6 +338,11 @@ export function CustomersPage(): ReactElement {
   ];
 
   return (
+    <Spin
+      fullscreen
+      spinning={importing}
+      tip="正在导入客户数据，请稍候（请勿关闭页面）…"
+    >
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Card
         title={<Title level={4}>客户资料</Title>}
@@ -360,7 +372,9 @@ export function CustomersPage(): ReactElement {
                 return false;
               }}
             >
-              <Button type="primary">导入 Excel</Button>
+              <Button type="primary" loading={importing} disabled={importing}>
+                导入 Excel
+              </Button>
             </Upload>
           </Space>
         }
@@ -520,5 +534,6 @@ export function CustomersPage(): ReactElement {
         </Space>
       </Modal>
     </Space>
+    </Spin>
   );
 }

@@ -147,6 +147,15 @@ export async function apiPost<T>(url: string, body?: unknown): Promise<T> {
   return unwrap(await api.post<ApiEnvelope<T>>(url, body ?? {}));
 }
 
+/** CH-62：长耗时接口（客户 Excel 导入）专用：仅此处放宽 15s 全局超时到 5 分钟。 */
+export async function apiPostLong<T>(
+  url: string,
+  body?: unknown,
+  timeoutMs = 300_000,
+): Promise<T> {
+  return unwrap(await api.post<ApiEnvelope<T>>(url, body ?? {}, { timeout: timeoutMs }));
+}
+
 /** 后端返回 void 时信封 data 为 null，不能再走 unwrap。 */
 export async function apiPostVoid(url: string, body?: unknown): Promise<void> {
   await api.post<ApiEnvelope<unknown>>(url, body ?? {});

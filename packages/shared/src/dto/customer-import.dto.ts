@@ -179,7 +179,8 @@ export const customerImportSchema = z.object({
   duplicatePolicy: z
     .enum([DUPLICATE_POLICY.SKIP, DUPLICATE_POLICY.REJECT])
     .default(DUPLICATE_POLICY.SKIP),
-  rows: z.array(customerImportRowSchema).min(1).max(10000),
+  /** CH-62：不设最大行数上限（支持 6000+ 行企查查导出文件）。 */
+  rows: z.array(customerImportRowSchema).min(1),
 });
 
 export type CustomerImportRequest = z.infer<typeof customerImportSchema>;
