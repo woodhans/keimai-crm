@@ -109,10 +109,15 @@ export class CustomerService {
       // 与 detail 共用同一明文判定函数，且只下发 DataScope 已过滤出的客户。
       const plainAllowed = canReadPlainPhoneForCustomer(actor.role, row.ownerId, actor.id);
       const phonePlain = plainAllowed ? this.aes.decrypt(row.phoneEnc.toString('utf8')) : null;
+      const phonePlainList = CustomerService.splitPhones(phonePlain);
+      // CH-59：列表一律明文——连 phoneMask/phones 也直接下发明文，
+      // 即使旧版前端只读这两个字段也绝不出现 **** 遮挡。
       return {
         ...item,
+        phoneMask: phonePlain ?? item.phoneMask,
+        phones: phonePlainList.length > 0 ? phonePlainList : item.phones,
         phonePlain,
-        phonePlainList: CustomerService.splitPhones(phonePlain),
+        phonePlainList,
       };
     });
     if (actor !== undefined && rows.length > 0) {
@@ -227,7 +232,7 @@ export class CustomerService {
         phoneHash: this.blind.blindIndex(firstPhone),
         phoneMask: CustomerService.maskPhones(CustomerService.splitPhones(phones)),
         wechatId: normalizeImportText(row.wechatId)?.slice(0, 64) ?? null,
-        remark: (row.remark ?? '').slice(0, 128),
+        remark: row.remark ?? '',
         title: normalizeImportText(row.title)?.slice(0, 64) ?? null,
         source: normalizeImportText(row.source)?.slice(0, 32) ?? null,
         establishDate: normalizeImportDate(row.establishDate),
@@ -382,10 +387,15 @@ export class CustomerService {
       if (actor === undefined) return item;
       const plainAllowed = canReadPlainPhoneForCustomer(actor.role, row.ownerId, actor.id);
       const phonePlain = plainAllowed ? this.aes.decrypt(row.phoneEnc.toString('utf8')) : null;
+      const phonePlainList = CustomerService.splitPhones(phonePlain);
+      // CH-59：列表一律明文——连 phoneMask/phones 也直接下发明文，
+      // 即使旧版前端只读这两个字段也绝不出现 **** 遮挡。
       return {
         ...item,
+        phoneMask: phonePlain ?? item.phoneMask,
+        phones: phonePlainList.length > 0 ? phonePlainList : item.phones,
         phonePlain,
-        phonePlainList: CustomerService.splitPhones(phonePlain),
+        phonePlainList,
       };
     });
     if (actor !== undefined && rows.length > 0) {
@@ -411,7 +421,7 @@ export class CustomerService {
   ): Promise<{ readonly customerId: number; readonly remark: string }> {
     const row = await this.customers.findOne({ where: { id }, select: { id: true } });
     if (row === null) throw new BizException(ERROR_CODE.NOT_FOUND);
-    const text = remark.trim().slice(0, 128);
+    const text = remark.trim();
     await this.customers.update(id, { remark: text });
     await this.audit(operatorId, 'CUSTOMER_REMARK_UPDATED', id, { customerId: id, remark: text });
     return { customerId: id, remark: text };

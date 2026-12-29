@@ -3,6 +3,7 @@ import {
   DEFAULT_POOL_VIEW_STATE,
   POOL_VIEW_STATE_KEY,
   clearPoolViewState,
+  poolPhoneLines,
   readPoolViewState,
   savePoolViewState,
 } from './poolState';
@@ -60,5 +61,19 @@ describe('CH-57 公共池筛选与页码记忆', () => {
     savePoolViewState({ page: 4, pageSize: 20, nameFilter: '李', addressFilter: '', industryFilter: '' });
     clearPoolViewState(20);
     expect(readPoolViewState(20)).toEqual(DEFAULT_POOL_VIEW_STATE);
+  });
+});
+
+describe('CH-59 公共池手机号只显明文', () => {
+  it('优先取 phonePlainList，其次拆分 phonePlain', () => {
+    expect(poolPhoneLines({ phonePlainList: ['13800001111', '13900002222'] }))
+      .toEqual(['13800001111', '13900002222']);
+    expect(poolPhoneLines({ phonePlain: '13800001111;13900002222' }))
+      .toEqual(['13800001111', '13900002222']);
+  });
+
+  it('无明文时返回空数组，绝不回退到脱敏串', () => {
+    expect(poolPhoneLines({})).toEqual([]);
+    expect(poolPhoneLines({ phonePlain: null, phonePlainList: [] })).toEqual([]);
   });
 });

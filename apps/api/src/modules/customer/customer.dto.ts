@@ -14,10 +14,9 @@ export class UpdatePhonesDto {
   public morePhones?: string;
 }
 
-/** CH-57：客户详情备注编辑（所有已登录角色可改，128 字上限与 customer.remark 列对齐）。 */
+/** CH-59：客户详情备注编辑（所有已登录角色可改，不设字数上限）。 */
 export class UpdateRemarkDto {
   @IsString()
-  @MaxLength(128)
   public remark!: string;
 }
 

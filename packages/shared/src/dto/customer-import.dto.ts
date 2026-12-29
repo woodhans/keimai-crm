@@ -155,7 +155,8 @@ export const customerImportRowSchema = z.object({
   /** 模板「有效手机号」原始文本；格式判定在服务端逐行执行（normalizeImportPhone）。 */
   phone: z.string().max(64).default(''),
   wechatId: z.string().max(64).optional(),
-  remark: z.string().max(128).default(''),
+  /** CH-59：客户备注不设字数上限。 */
+  remark: z.string().default(''),
   /** 模板「企业名称」。 */
   company: z.string().max(128).optional(),
   title: z.string().max(64).optional(),

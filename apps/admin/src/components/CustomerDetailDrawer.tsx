@@ -242,9 +242,8 @@ export function CustomerDetailDrawer({
       >
         <Input.TextArea
           rows={4}
-          maxLength={128}
           showCount
-          placeholder="填写客户备注（最多 128 字）"
+          placeholder="填写客户备注（不限制字数）"
           value={remarkDraft}
           onChange={(event): void => setRemarkDraft(event.target.value)}
         />

@@ -402,6 +402,9 @@ describe('CH-48 客户资料列表明文手机号', () => {
           company: '祁东县行间汽车店',
           phonePlain: '13812342337',
           phonePlainList: ['13812342337'],
+          // CH-59：兼容字段也直接给明文，绝不残留 ****
+          phoneMask: '13812342337',
+          phones: ['13812342337'],
         },
       ],
     });
@@ -451,6 +454,9 @@ describe('CH-54 公共池列表明文手机号与公司名称', () => {
           company: '衡阳汽修有限公司',
           phonePlain: '13812342337',
           phonePlainList: ['13812342337'],
+          // CH-59：兼容字段也直接给明文，绝不残留 ****
+          phoneMask: '13812342337',
+          phones: ['13812342337'],
         },
       ],
     });
@@ -495,8 +501,8 @@ describe('CH-51 所属行业去重列表', () => {
   });
 });
 
-describe('CH-57 客户详情备注编辑', () => {
-  it('更新备注并写审计，超过 128 字截断', async () => {
+describe('CH-57 / CH-59 客户详情备注编辑（无字数上限）', () => {
+  it('更新备注并写审计，长文本不截断', async () => {
     const { service, customers, logs } = makeService({});
     customers.findOne = vi.fn().mockResolvedValue({ id: 12 });
     customers.update = vi.fn().mockResolvedValue(undefined);
@@ -506,8 +512,9 @@ describe('CH-57 客户详情备注编辑', () => {
     expect(customers.update).toHaveBeenCalledWith(12, { remark: '已联系，意向较强' });
     expect(logs.save).toHaveBeenCalledTimes(1);
 
-    await service.updateRemark(12, 'x'.repeat(200), 4);
-    expect(customers.update).toHaveBeenLastCalledWith(12, { remark: 'x'.repeat(128) });
+    const long = '备注'.repeat(1000);
+    await service.updateRemark(12, long, 4);
+    expect(customers.update).toHaveBeenLastCalledWith(12, { remark: long });
   });
 
   it('客户不存在返回 40401', async () => {

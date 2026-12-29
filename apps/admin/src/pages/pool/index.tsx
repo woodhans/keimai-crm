@@ -23,6 +23,7 @@ import { CustomerDetailDrawer } from '../../components/CustomerDetailDrawer';
 import { useWsEvent } from '../../hooks/useWsEvent';
 import {
   clearPoolViewState,
+  poolPhoneLines,
   readPoolViewState,
   savePoolViewState,
 } from './poolState';
@@ -143,9 +144,9 @@ export function PoolPage(): ReactElement {
       dataIndex: 'phoneMask',
       key: 'phoneMask',
       render: (_value: string, row: PoolItem) => {
-        const plainList = row.phonePlainList ?? [];
-        const fallback = row.phones.length > 0 ? row.phones : [row.phoneMask];
-        const list = plainList.length > 0 ? plainList : fallback;
+        // CH-59：绝不回退到脱敏 phones / phoneMask，只显示明文。
+        const list = poolPhoneLines(row);
+        if (list.length === 0) return <Text type="secondary">—</Text>;
         return (
           <Space direction="vertical" size={0}>
             {list.map((phone, index) => (
@@ -226,7 +227,7 @@ export function PoolPage(): ReactElement {
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Card title="公共池">
         <Paragraph type="secondary">
-          可按姓名、公司地址、所属行业筛选；列表显示完整手机号与公司名称，刷新由 WS 事件驱动。
+          可按姓名、公司地址、所属行业筛选；手机号列完全明文显示、无星号遮挡，刷新由 WS 事件驱动。
         </Paragraph>
         <Space style={{ marginBottom: 12 }} wrap>
           <Input

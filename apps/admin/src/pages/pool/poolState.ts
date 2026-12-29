@@ -62,3 +62,17 @@ export function clearPoolViewState(fallbackPageSize = 20): void {
   }
   savePoolViewState({ ...DEFAULT_POOL_VIEW_STATE, pageSize: fallbackPageSize });
 }
+
+/**
+ * CH-59：公共池手机号只取明文，绝不回退到脱敏 phones / phoneMask。
+ * 兼容服务端同时下发 phonePlainList 与 phonePlain 两种形式。
+ */
+export function poolPhoneLines(row: {
+  readonly phonePlain?: string | null;
+  readonly phonePlainList?: readonly string[];
+}): readonly string[] {
+  const list = (row.phonePlainList ?? []).filter((v) => v.length > 0);
+  if (list.length > 0) return list;
+  const plain = row.phonePlain?.trim() ?? '';
+  return plain === '' ? [] : plain.split(';').map((v) => v.trim()).filter((v) => v.length > 0);
+}

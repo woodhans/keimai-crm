@@ -38,7 +38,8 @@ export class CustomerEntity {
   @Column({ type: 'varchar', length: 64, nullable: true, name: 'wechat_id' })
   wechatId!: string | null;
 
-  @Column({ type: 'varchar', length: 128 })
+  /** CH-59：备注不设字数上限（LONGTEXT）。 */
+  @Column({ type: 'longtext' })
   remark!: string;
 
   @Column({ type: 'varchar', length: 128, nullable: true })
