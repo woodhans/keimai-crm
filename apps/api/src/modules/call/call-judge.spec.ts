@@ -296,7 +296,7 @@ describe('ISSUE-005/007 通话数据范围与列表字段裁剪', () => {
     };
   }
 
-  it('主管未指定 salesId 时只看所辖销售，且列表不外发签名材料', async () => {
+  it('CH-64 主管未指定 salesId 时看本人 + 所辖销售，且列表不外发签名材料', async () => {
     const { service, qb, users, sessions } = makeListHarness([10, 11], [sessionRow]);
     const rows = await service.list({}, actor(99, 'SUPERVISOR'));
 
@@ -305,7 +305,7 @@ describe('ISSUE-005/007 通话数据范围与列表字段裁剪', () => {
       select: { id: true },
     });
     expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id IN (:...salesIds)', {
-      salesIds: [10, 11],
+      salesIds: [99, 10, 11],
     });
     expect(sessions.createQueryBuilder).toHaveBeenCalledWith('s');
     expect(rows).toHaveLength(1);
@@ -383,5 +383,78 @@ describe('ISSUE-005/007 通话数据范围与列表字段裁剪', () => {
     });
     expect(qb.andWhere).toHaveBeenCalledWith('s.call_date_ms >= :fromMs', { fromMs: 1_000 });
     expect(qb.select).toHaveBeenCalledWith('COUNT(*)', 'total');
+  });
+});
+
+describe('CH-64 主管本人通话可见性', () => {
+  const actor = (id: number, role: string) =>
+    ({ id, role, account: 'u', supervisorId: null, tokenId: 't' }) as never;
+  const row = (salesId: number) =>
+    ({ ...({
+      id: 1,
+      customerId: 2,
+      salesId,
+      direction: 'OUT',
+      dialAt: new Date('2026-01-01T00:00:00.000Z'),
+      callDateMs: Date.parse('2026-01-01T00:00:00.000Z'),
+      durationSec: 11,
+      isValid: 0,
+      thresholdSnapshotSec: 30,
+      thresholdLevel: THRESHOLD_LEVEL.L1,
+      belongMonth: '2026-01',
+      reasonCode: null,
+      queueType: QUEUE_TYPE.NORMAL,
+      dataSource: 'APP_TIMER_ANDROID',
+      confidence: CONFIDENCE.MEDIUM,
+      reviewStatus: REVIEW_STATUS.NONE,
+      isCountedPerformance: 0,
+      ownershipValid: 1,
+      reportedAt: new Date('2026-01-01T00:01:00.000Z'),
+      checksum: 'c',
+      dedupKey: 'd',
+      phoneHash: 'h',
+      deviceId: 'dev',
+    }), salesId }) as CallSessionEntity;
+
+  function harness(rows: readonly CallSessionEntity[]) {
+    const qb = {
+      andWhere: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
+      take: vi.fn().mockReturnThis(),
+      getMany: vi.fn().mockResolvedValue([...rows]),
+    };
+    const sessions = {
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+      findOne: vi.fn().mockResolvedValue(rows[0] ?? null),
+    };
+    const users = {
+      find: vi.fn().mockResolvedValue([{ id: 10, name: '陈彩云' }]),
+    };
+    const service = new CallReportService(
+      { findOne: vi.fn(), save: vi.fn() } as never,
+      sessions as never,
+      { count: vi.fn() } as never,
+      users as never,
+      { encrypt: vi.fn(), decrypt: vi.fn() } as never,
+      { blindIndex: vi.fn() } as never,
+    );
+    return { service, qb, sessions };
+  }
+
+  it('主管本人拨打的通话在列表可见且详情不越权', async () => {
+    const { service, qb } = harness([row(11)]);
+    const rows = await service.list({}, actor(11, 'SUPERVISOR'));
+    expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id IN (:...salesIds)', {
+      salesIds: [11, 10],
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.salesId).toBe(11);
+    await expect(service.detail(1, actor(11, 'SUPERVISOR'))).resolves.toMatchObject({ salesId: 11 });
+  });
+
+  it('主管指定 salesId=本人时允许查询', async () => {
+    const { service, qb } = harness([row(11)]);
+    await service.list({ salesId: 11 }, actor(11, 'SUPERVISOR'));
+    expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id = :salesId', { salesId: 11 });
   });
 });

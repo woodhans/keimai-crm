@@ -398,7 +398,8 @@ export class CallReportService {
       throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
     }
     if (user.role === ROLE.SUPERVISOR) {
-      const ids = await this.supervisedSalesIds(user.id);
+      // CH-64：主管可见「本人 + 所辖业务员」通话，与 CH-43 客户数据范围同口径。
+      const ids = [user.id, ...(await this.supervisedSalesIds(user.id))];
       if (!ids.includes(row.salesId)) {
         throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
       }
@@ -423,14 +424,14 @@ export class CallReportService {
     if (user.role === ROLE.SALES) return { ...query, salesId: user.id };
 
     if (user.role === ROLE.SUPERVISOR) {
-      const ids = await this.supervisedSalesIds(user.id);
+      // CH-64：包含主管本人，否则主管从 APP 拨打的通话不会出现在自己的通话记录页。
+      const ids = [user.id, ...(await this.supervisedSalesIds(user.id))];
       if (query.salesId !== undefined) {
         if (!ids.includes(query.salesId)) {
           throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
         }
         return { ...query, salesIds: [query.salesId] };
       }
-      if (ids.length === 0) return null;
       return { ...query, salesIds: ids };
     }
 
