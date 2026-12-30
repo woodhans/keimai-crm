@@ -378,8 +378,9 @@ describe('ISSUE-005/007 通话数据范围与列表字段裁剪', () => {
       actor(99, 'SUPERVISOR'),
     );
     expect(stats).toEqual({ total: 1, valid: 1, invalid: 0 });
+    // CH-64：主管本人（99）也纳入数据范围
     expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id IN (:...salesIds)', {
-      salesIds: [10, 11],
+      salesIds: [99, 10, 11],
     });
     expect(qb.andWhere).toHaveBeenCalledWith('s.call_date_ms >= :fromMs', { fromMs: 1_000 });
     expect(qb.select).toHaveBeenCalledWith('COUNT(*)', 'total');
@@ -455,6 +456,6 @@ describe('CH-64 主管本人通话可见性', () => {
   it('主管指定 salesId=本人时允许查询', async () => {
     const { service, qb } = harness([row(11)]);
     await service.list({ salesId: 11 }, actor(11, 'SUPERVISOR'));
-    expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id = :salesId', { salesId: 11 });
+    expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id IN (:...salesIds)', { salesIds: [11] });
   });
 });
