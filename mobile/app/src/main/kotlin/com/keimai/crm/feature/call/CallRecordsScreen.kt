@@ -209,8 +209,9 @@ private fun CallRow(
     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // CH-75：顶部左侧改为电话号码（优先明文，老记录退脱敏串）；右侧时长不变。
                 Text(
-                    text = TimeUtil.displayDateTime(row.callDateMs),
+                    text = row.dialedPhonePlain ?: row.dialedPhoneMask ?: "历史未留存",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -236,9 +237,12 @@ private fun CallRow(
                 }
             }
 
+            // CH-75：原「归属月」整行改为 客户 / 所属行业 / 归属 / 备注。
             Text(
-                text = "归属月 ${row.belongMonth} · 客户 ${row.customerId ?: "未关联"}" +
-                    " · 号码 ${row.dialedPhoneMask ?: "历史未留存"}",
+                text = "客户：${row.customerName ?: "未关联"}" +
+                    " 所属行业：${row.customerIndustry ?: "—"}" +
+                    " 归属：${row.customerOwnerName ?: "公共池"}" +
+                    " 备注：${row.note ?: "无"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),

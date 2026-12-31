@@ -42,9 +42,17 @@ export function snapshotMatches(report: CallReportRequest, token: CallTokenLedge
 }
 
 /** 响应裁剪：列表只外发展示字段，签名/去重/盲索引/设备信息不出库（ISSUE-007）。 */
+export interface CallSessionExtra {
+  readonly customerName?: string | null;
+  readonly customerIndustry?: string | null;
+  readonly customerOwnerName?: string | null;
+  readonly dialedPhonePlain?: string | null;
+}
+
 export function toCallSessionListItem(
   row: CallSessionEntity,
   salesName?: string | null,
+  extra?: CallSessionExtra,
 ): CallSessionListItem {
   return {
     id: row.id,
@@ -68,6 +76,10 @@ export function toCallSessionListItem(
     isCountedPerformance: row.isCountedPerformance,
     ownershipValid: row.ownershipValid,
     dialedPhoneMask: row.dialedPhoneMask,
+    dialedPhonePlain: extra?.dialedPhonePlain ?? null,
+    customerName: extra?.customerName ?? null,
+    customerIndustry: extra?.customerIndustry ?? null,
+    customerOwnerName: extra?.customerOwnerName ?? null,
     note: row.note,
     noteUpdatedAt: row.noteUpdatedAt,
   noteUpdatedBy: row.noteUpdatedBy,
@@ -309,7 +321,43 @@ export class CallReportService {
       ? await this.users.find({ where: { id: In(ids) }, select: { id: true, name: true } })
       : [];
     const names = new Map(users.map((user) => [String(user.id), user.name]));
-    return rows.map((row) => toCallSessionListItem(row, names.get(String(row.salesId)) ?? null));
+    // CH-75：单批查询客户姓名/行业/归属业务员，供 APP 通话记录卡片展示。
+    const customerIds = [
+      ...new Set(rows.map((row) => row.customerId).filter((id): id is number => id !== null && id !== undefined)),
+    ];
+    const customers = customerIds.length > 0
+      ? await this.customers.find({
+          where: { id: In(customerIds) },
+          select: { id: true, name: true, industry: true, ownerId: true, phoneEnc: true },
+        })
+      : [];
+    const customerMap = new Map(customers.map((c) => [Number(c.id), c]));
+    const ownerIds = [
+      ...new Set(customers.map((c) => c.ownerId).filter((id): id is number => id !== null && id !== undefined)),
+    ];
+    const ownerUsers = ownerIds.length > 0
+      ? await this.users.find({ where: { id: In(ownerIds) }, select: { id: true, name: true } })
+      : [];
+    const ownerNames = new Map(ownerUsers.map((u) => [Number(u.id), u.name]));
+    return rows.map((row) => {
+      const customer = row.customerId === null ? undefined : customerMap.get(Number(row.customerId));
+      return toCallSessionListItem(row, names.get(String(row.salesId)) ?? null, {
+        customerName: customer?.name ?? null,
+        customerIndustry: customer?.industry ?? null,
+        customerOwnerName:
+          customer?.ownerId === null || customer?.ownerId === undefined
+            ? null
+            : ownerNames.get(Number(customer.ownerId)) ?? null,
+        // CH-75：优先本次实际拨打号码；老记录/离线队列未落 dialed_phone_enc 时，
+        // 回退解密客户主手机号，保证卡片顶部始终有明文电话号码。
+        dialedPhonePlain:
+          row.dialedPhoneEnc !== null && row.dialedPhoneEnc !== undefined
+            ? this.aes.decrypt(row.dialedPhoneEnc.toString('utf8'))
+            : customer?.phoneEnc !== null && customer?.phoneEnc !== undefined
+              ? this.aes.decrypt(customer.phoneEnc.toString('utf8')).split(';')[0] ?? null
+              : null,
+      });
+    });
   }
 
   /** CH-54：与列表同源 scope + 时间范围 / 业务员筛选，统计总/有效/无效通话数。 */

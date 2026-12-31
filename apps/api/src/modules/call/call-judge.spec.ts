@@ -158,7 +158,7 @@ describe('dedup 幂等（服务层）', () => {
       save: vi.fn(),
     };
     const tokens = { findOne: vi.fn(), save: vi.fn() };
-    const customers = { count: vi.fn() };
+    const customers = { count: vi.fn(), find: vi.fn().mockResolvedValue([]) };
     const users = { find: vi.fn().mockResolvedValue([]) };
     const aes = { encrypt: vi.fn((v: string) => `enc:${v}`), decrypt: vi.fn((v: string) => v) };
     const blind = { blindIndex: vi.fn((v: string) => `hash:${v}`) };
@@ -281,7 +281,7 @@ describe('ISSUE-005/007 通话数据范围与列表字段裁剪', () => {
       ),
     };
     const tokens = { findOne: vi.fn(), save: vi.fn() };
-    const customers = { count: vi.fn() };
+    const customers = { count: vi.fn(), find: vi.fn().mockResolvedValue([]) };
     const aes = { encrypt: vi.fn((v: string) => `enc:${v}`), decrypt: vi.fn((v: string) => v) };
     const blind = { blindIndex: vi.fn((v: string) => `hash:${v}`) };
     return {
@@ -437,7 +437,7 @@ describe('CH-64 主管本人通话可见性', () => {
     const service = new CallReportService(
       { findOne: vi.fn(), save: vi.fn() } as never,
       sessions as never,
-      { count: vi.fn() } as never,
+      { count: vi.fn(), find: vi.fn().mockResolvedValue([]) } as never,
       users as never,
       { encrypt: vi.fn(), decrypt: vi.fn() } as never,
       { blindIndex: vi.fn() } as never,
@@ -460,5 +460,32 @@ describe('CH-64 主管本人通话可见性', () => {
     const { service, qb } = harness([row(11)]);
     await service.list({ salesId: 11 }, actor(11, 'SUPERVISOR'));
     expect(qb.andWhere).toHaveBeenCalledWith('s.sales_id IN (:...salesIds)', { salesIds: [11] });
+  });
+});
+
+describe('CH-75 通话列表卡片扩展字段', () => {
+  it('toCallSessionListItem 透出明文号码/客户姓名/行业/客户归属', () => {
+    const item = toCallSessionListItem(
+      {
+        id: 1,
+        salesId: 4,
+        customerId: 7,
+        dialedPhoneMask: '138****1234',
+        isCountedPerformance: 1,
+        ownershipValid: 1,
+        hasRecording: 0,
+      } as never,
+      '陈彩云',
+      {
+        customerName: '张三',
+        customerIndustry: '租赁行业',
+        customerOwnerName: '李四',
+        dialedPhonePlain: '13800001234',
+      },
+    );
+    expect(item.dialedPhonePlain).toBe('13800001234');
+    expect(item.customerName).toBe('张三');
+    expect(item.customerIndustry).toBe('租赁行业');
+    expect(item.customerOwnerName).toBe('李四');
   });
 });

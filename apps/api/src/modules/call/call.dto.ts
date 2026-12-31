@@ -152,6 +152,12 @@ export interface CallSessionListItem {
   readonly ownershipValid: number;
   /** V2.3：实际拨打号码脱敏串；老记录为 null。 */
   readonly dialedPhoneMask: string | null;
+  /** CH-75：实际拨打号码明文（APP 通话记录卡片头部展示）。 */
+  readonly dialedPhonePlain?: string | null;
+  /** CH-75：客户姓名 / 所属行业 / 客户归属业务员姓名（null 表示公共池）。 */
+  readonly customerName?: string | null;
+  readonly customerIndustry?: string | null;
+  readonly customerOwnerName?: string | null;
   /** CH-56：录音是否已入库，有则提供鉴权播放地址。 */
   readonly hasRecording: boolean;
   readonly recordingUrl: string | null;

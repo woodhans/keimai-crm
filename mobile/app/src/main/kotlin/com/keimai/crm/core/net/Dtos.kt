@@ -266,6 +266,11 @@ data class CallSessionDto(
     val ownershipValid: Int = 0,
     /** V2.3：实际拨打号码脱敏串；老记录为 null。 */
     val dialedPhoneMask: String? = null,
+    /** CH-75：实际拨打号码明文、客户姓名/行业/客户归属业务员姓名（null 表示公共池）。 */
+    val dialedPhonePlain: String? = null,
+    val customerName: String? = null,
+    val customerIndustry: String? = null,
+    val customerOwnerName: String? = null,
     val note: String? = null,
     val noteUpdatedAt: String? = null,
     val noteUpdatedBy: Long? = null,
