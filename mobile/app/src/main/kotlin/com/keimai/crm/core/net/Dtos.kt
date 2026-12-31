@@ -211,6 +211,18 @@ data class CallRedialRequest(
     val clientRequestId: String,
 )
 
+/** CH-74：拨号键盘按手机号查询的客户历史通话明细。 */
+@Serializable
+data class CallPhoneHistoryDto(
+    val id: Long,
+    val salesName: String,
+    val customerName: String,
+    val phonePlain: String,
+    val callDateMs: Long,
+    val durationSec: Int = 0,
+    val note: String? = null,
+)
+
 @Serializable
 data class RecordingUploadResponse(
     val uploaded: Boolean = true,

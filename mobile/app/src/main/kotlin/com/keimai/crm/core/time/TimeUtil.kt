@@ -29,6 +29,11 @@ object TimeUtil {
 
     fun nowIsoOffset(): String = isoOffset(System.currentTimeMillis())
 
+    /** CH-74：拨号键盘历史文案用完整时间「yyyy年MM月dd日 HH:mm:ss」。 */
+    fun fullDateTime(epochMs: Long): String =
+        Instant.ofEpochMilli(epochMs).atZone(ZONE)
+            .format(DateTimeFormatter.ofPattern("yyyy年MM月dd日 HH:mm:ss"))
+
     fun displayDateTime(epochMs: Long): String =
         Instant.ofEpochMilli(epochMs).atZone(ZONE).format(DISPLAY_DATE_TIME)
 

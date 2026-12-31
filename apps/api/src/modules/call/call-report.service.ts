@@ -246,6 +246,51 @@ export class CallReportService {
    * 列表：服务端按角色收窄范围，禁止以 query 放大；
    * 返回最小展示 DTO，不外发签名/去重/盲索引/设备信息。
    */
+  /**
+   * CH-74：拨号键盘输入 11 位手机号后，返回该客户的历史通话明细（含业务员姓名、客户姓名、明文号码、备注）。
+   * 按客户 phone_hash 反查客户，沿用 GET /calls 同源角色数据范围；最多 50 条按时间倒序。
+   */
+  public async historyByPhone(
+    phone: string,
+    user: AuthenticatedUser,
+  ): Promise<readonly {
+    readonly id: number;
+    readonly salesName: string;
+    readonly customerName: string;
+    readonly phonePlain: string;
+    readonly callDateMs: number;
+    readonly durationSec: number;
+    readonly note: string | null;
+  }[]> {
+    const normalized = phone.trim().replace(/[\s-]/g, '');
+    if (!/^1[3-9]\d{9}$/.test(normalized)) return [];
+    const customer = await this.customers.findOne({
+      where: { phoneHash: this.blind.blindIndex(normalized) },
+      select: { id: true, name: true },
+    });
+    if (customer === null) return [];
+    const scoped = await this.scopedQuery({ customerId: customer.id }, user);
+    if (scoped === null) return [];
+    const rows = await this.applyListFilters(this.sessions.createQueryBuilder('s'), scoped)
+      .orderBy('s.call_date_ms', 'DESC')
+      .take(50)
+      .getMany();
+    const ids = [...new Set(rows.map((row) => Number(row.salesId)).filter((id) => id > 0))];
+    const users = ids.length > 0
+      ? await this.users.find({ where: { id: In(ids) }, select: { id: true, name: true } })
+      : [];
+    const names = new Map(users.map((u) => [String(u.id), u.name]));
+    return rows.map((row) => ({
+      id: row.id,
+      salesName: names.get(String(row.salesId)) ?? `业务员#${row.salesId}`,
+      customerName: customer.name,
+      phonePlain: normalized,
+      callDateMs: row.callDateMs,
+      durationSec: row.durationSec,
+      note: row.note,
+    }));
+  }
+
   public async list(
     query: CallListQuery,
     user: AuthenticatedUser,

@@ -638,3 +638,62 @@ describe('CH-68 管理员拨号不发布跳转事件', () => {
     expect(events.publish).not.toHaveBeenCalled();
   });
 });
+
+describe('CH-74 拨号键盘按手机号查历史通话', () => {
+  const actor = (id: number, role: string) =>
+    ({ id, role, account: 'u', supervisorId: null, tokenId: 't' }) as never;
+
+  it('按 phoneHash 命中客户并返回含业务员/客户名/明文号码/备注的明细', async () => {
+    const customers = {
+      findOne: vi.fn().mockResolvedValue({ id: 88, name: '张三' }),
+    };
+    const qb = {
+      andWhere: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
+      take: vi.fn().mockReturnThis(),
+      getMany: vi.fn().mockResolvedValue([
+        { id: 10, salesId: 4, callDateMs: 1767000000000, durationSec: 35, note: '已加微信' },
+      ]),
+    };
+    const sessions = { createQueryBuilder: vi.fn().mockReturnValue(qb) };
+    const users = { find: vi.fn().mockResolvedValue([{ id: 4, name: '陈彩云' }]) };
+    const service = new CallReportService(
+      { findOne: vi.fn(), save: vi.fn() } as never,
+      sessions as never,
+      customers as never,
+      users as never,
+      { encrypt: vi.fn(), decrypt: vi.fn() } as never,
+      { blindIndex: vi.fn((v: string) => `hash:${v}`) } as never,
+    );
+    const rows = await service.historyByPhone('13800001234', actor(1, 'ADMIN'));
+    expect(customers.findOne).toHaveBeenCalledWith({
+      where: { phoneHash: 'hash:13800001234' },
+      select: { id: true, name: true },
+    });
+    expect(rows).toEqual([
+      {
+        id: 10,
+        salesName: '陈彩云',
+        customerName: '张三',
+        phonePlain: '13800001234',
+        callDateMs: 1767000000000,
+        durationSec: 35,
+        note: '已加微信',
+      },
+    ]);
+  });
+
+  it('非法手机号或未命中客户返回空列表', async () => {
+    const customers = { findOne: vi.fn().mockResolvedValue(null) };
+    const service = new CallReportService(
+      {} as never,
+      {} as never,
+      customers as never,
+      {} as never,
+      {} as never,
+      { blindIndex: vi.fn((v: string) => `hash:${v}`) } as never,
+    );
+    expect(await service.historyByPhone('123', actor(1, 'ADMIN'))).toEqual([]);
+    expect(await service.historyByPhone('13800001234', actor(1, 'ADMIN'))).toEqual([]);
+  });
+});

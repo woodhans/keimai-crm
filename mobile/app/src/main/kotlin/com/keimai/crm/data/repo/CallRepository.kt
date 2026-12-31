@@ -8,6 +8,7 @@ import com.keimai.crm.core.net.CallNoteResponse
 import com.keimai.crm.core.net.CallNoteUpdateRequest
 import com.keimai.crm.core.net.CallRedialRequest
 import com.keimai.crm.core.net.CallReportResponse
+import com.keimai.crm.core.net.CallPhoneHistoryDto
 import com.keimai.crm.core.net.CallSessionDto
 import com.keimai.crm.core.net.CallTokenResponse
 import com.keimai.crm.core.net.RecordingUploadResponse
@@ -96,4 +97,8 @@ class CallRepository @Inject constructor(
     /** 通话记录列表：SALES 由服务端强制收窄为本人。 */
     suspend fun list(belongMonth: String? = null, limit: Int? = 100): ApiResult<List<CallSessionDto>> =
         callApi { api.calls(belongMonth = belongMonth, limit = limit) }
+
+    /** CH-74：拨号键盘输入 11 位手机号后查询该客户历史通话。 */
+    suspend fun historyByPhone(phone: String): ApiResult<List<CallPhoneHistoryDto>> =
+        callApi { api.callHistoryByPhone(phone) }
 }

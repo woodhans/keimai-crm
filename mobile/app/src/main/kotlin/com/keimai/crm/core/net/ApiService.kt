@@ -102,6 +102,10 @@ interface ApiService {
         @Body body: CallRedialRequest,
     ): ApiEnvelope<CallTokenResponse>
 
+    /** CH-74：按手机号查该客户历史通话（拨号键盘输入满 11 位时展示）。 */
+    @GET("calls/by-phone")
+    suspend fun callHistoryByPhone(@Query("phone") phone: String): ApiEnvelope<List<CallPhoneHistoryDto>>
+
     @GET("calls")
     suspend fun calls(
         @Query("customerId") customerId: Long? = null,

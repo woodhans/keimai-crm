@@ -1,5 +1,6 @@
 package com.keimai.crm.feature.call
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,10 +11,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -24,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,7 +38,42 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.keimai.crm.core.net.ApiResult
+import com.keimai.crm.core.net.CallPhoneHistoryDto
+import com.keimai.crm.core.time.TimeUtil
+import com.keimai.crm.data.repo.CallRepository
 import com.keimai.crm.ui.SimOption
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** CH-74：拨号键盘历史通话查询 ViewModel。 */
+@HiltViewModel
+class ManualDialViewModel @Inject constructor(
+    private val repo: CallRepository,
+) : ViewModel() {
+    private val _history = MutableStateFlow<List<CallPhoneHistoryDto>>(emptyList())
+    val history: StateFlow<List<CallPhoneHistoryDto>> = _history.asStateFlow()
+
+    fun load(phone: String) {
+        viewModelScope.launch {
+            _history.value = when (val result = repo.historyByPhone(phone)) {
+                is ApiResult.Success -> result.data
+                else -> emptyList()
+            }
+        }
+    }
+
+    fun clear() {
+        _history.value = emptyList()
+    }
+}
 
 /** CH-49：拨号键盘直拨。号码合法后走 /calls/token，复用原通话采集与上报链路。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,15 +82,22 @@ fun ManualDialScreen(
     simOptions: List<SimOption>,
     callState: CallUiState,
     onCall: (String) -> Unit,
+    viewModel: ManualDialViewModel = hiltViewModel(),
 ) {
     var number by remember { mutableStateOf("") }
     val valid = number.length == 11 && Regex("^1[3-9]\\d{9}$").matches(number)
+    val history by viewModel.history.collectAsState()
 
     // CH-54：一通电话结束后清空输入框，避免下次拨打还要逐位删除旧号码。
     LaunchedEffect(callState) {
         if (callState is CallUiState.Collected || callState is CallUiState.Failed) {
             number = ""
         }
+    }
+
+    // CH-74：输入满 11 位合法手机号后查询并展示该客户历史沟通记录。
+    LaunchedEffect(number) {
+        if (valid) viewModel.load(number) else viewModel.clear()
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -88,7 +135,43 @@ fun ManualDialScreen(
             )
         }
 
-        Spacer(modifier = Modifier.weight(1f))
+        // CH-74：输入满 11 位后，在此展示该客户的全部历史通话记录。
+        Column(
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
+        ) {
+            if (valid) {
+                Text(
+                    text = "该客户历史沟通记录（${history.size} 条）",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(history, key = { it.id }) { item ->
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = buildString {
+                                    append(item.salesName)
+                                    append(' ')
+                                    append(TimeUtil.fullDateTime(item.callDateMs))
+                                    append(" 拨打客户 ")
+                                    append(item.customerName)
+                                    append(' ')
+                                    append(item.phonePlain)
+                                    append(" 备注为：")
+                                    append(item.note ?: "无")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),

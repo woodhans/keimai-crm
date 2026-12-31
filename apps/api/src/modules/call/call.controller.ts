@@ -118,6 +118,16 @@ export class CallController {
     res.end(rec.buffer);
   }
 
+  /** CH-74：按 11 位手机号查该客户历史通话（APP 拨号键盘输入满 11 位时展示）。 */
+  @Get('by-phone')
+  @RequireRoles(ROLE.SALES, ROLE.SUPERVISOR, ROLE.ADMIN)
+  public byPhone(
+    @Query('phone') phone: string | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<unknown> {
+    return this.reports.historyByPhone(phone ?? '', user);
+  }
+
   /** CH-54：沟通记录统计（与列表同源筛选与数据范围）。必须声明在 @Get(':id') 之前。 */
   @Get('stats')
   @RequireRoles(ROLE.SALES, ROLE.SUPERVISOR, ROLE.ADMIN)
