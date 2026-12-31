@@ -25,6 +25,7 @@
 | 019 | 超过 30 秒通话仍被标注无效（公共池客户归属拦截） | 高（业务核心） | **CLOSED**（2026-12-31 / CH-65） | `issues/019-over-30s-call-invalid.md`、`apps/api/src/modules/call/call-judge.domain.ts` |
 | 020 | APP 拨号导致所有在线 PC 账号都跳转详情 | 高（跨端串号） | **CLOSED**（2026-12-31 / CH-66） | `issues/020-call-dialing-broadcast.md`、`apps/api/src/modules/websocket/events.gateway.ts` |
 | 021 | APP / PC 登录后令牌仍失效、PC 缺记住账号密码 | 高（登录态） | **CLOSED**（2026-12-31 / CH-67） | `issues/021-persistent-login.md`、`apps/admin/src/api/client.ts`、`mobile/.../ApiCall.kt` |
+| 022 | 管理员 PC 仍被拨号事件跳转详情（admin 手机同账号拨号） | 高（跨端串号） | **CLOSED**（2026-12-31 / CH-68） | `issues/022-admin-pc-call-redirect.md`、`apps/api/src/modules/call/call-token.service.ts`、`apps/admin/src/hooks/useCallDialingRedirect.ts` |
 
 已修复（同日，见 `tests/local_runtime_validation.md`）：
 

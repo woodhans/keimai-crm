@@ -17,20 +17,23 @@ import {
 export function useCallDialingRedirect(): void {
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
+  const role = useAuthStore((state) => state.role);
 
   useEffect(() => {
-    if (user === null) return undefined;
+    // CH-68：管理员 PC 不订阅自动跳转，彻底杜绝管理员被拨号事件带偏。
+    if (user === null || role === 'ADMIN') return undefined;
     return subscribeCallDialing((envelope) => {
       if (
         !shouldRedirectOnCallDialing(
           envelope.payload,
           user.id,
           readAutoJump(),
+          role,
         )
       ) {
         return;
       }
       navigate(`/pool?open=${envelope.payload.customerId}`);
     });
-  }, [navigate, user]);
+  }, [navigate, user, role]);
 }

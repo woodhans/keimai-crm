@@ -5,7 +5,7 @@
  * 避免多页面各自持有 WS 连接时重复触发跳转。
  */
 
-import { EVENT_NAME, type CallDialingPayload } from '@keimai/shared';
+import { EVENT_NAME, ROLE, type CallDialingPayload } from '@keimai/shared';
 
 export interface CallDialingEnvelope {
   readonly eventId: string;
@@ -35,12 +35,17 @@ export function setAutoJump(enabled: boolean): void {
   }
 }
 
-/** 仅同账号 + 开关开启时跳转；无关联客户（payload.customerId 非法）不跳转。 */
+/**
+ * CH-68：仅「同账号的业务员/主管 PC」+ 开关开启时跳转；
+ * ADMIN 绝不跳转，无关联客户（payload.customerId 非法）不跳转。
+ */
 export function shouldRedirectOnCallDialing(
   payload: CallDialingPayload | undefined,
   currentUserId: number | null,
   autoJump: boolean,
+  currentRole?: string | null,
 ): boolean {
+  if (currentRole === ROLE.ADMIN) return false;
   if (payload === undefined || currentUserId === null) return false;
   if (!autoJump) return false;
   if (payload.salesId !== currentUserId) return false;

@@ -169,9 +169,11 @@ export class CallTokenService {
     });
     await this.tokens.save(row);
 
+    // CH-68：仅业务员/主管拨号时推送跳转事件；管理员拨号不产生 call.dialing，
+    // 管理员 PC 绝不因任何拨号跳转客户详情。
     // CH-53：关联客户时向同账号 PC 推送拨号事件（用户房间隔离）；载荷不含明文手机号。
     // 推送失败不阻断呼叫主链路，仅记 warn。
-    if (customerId !== null) {
+    if (customerId !== null && user.role !== ROLE.ADMIN) {
       try {
         await this.events.publish(
           EVENT_NAME.CALL_DIALING,

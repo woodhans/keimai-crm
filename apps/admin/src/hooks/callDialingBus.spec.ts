@@ -162,3 +162,10 @@ describe('CH-53 callDialingBus', () => {
     });
   });
 });
+
+describe('CH-68 管理员绝不跳转', () => {
+  it('即使同账号且开关开启，ADMIN 角色也返回 false', () => {
+    expect(shouldRedirectOnCallDialing(makePayload(), 4, true, 'ADMIN')).toBe(false);
+    expect(shouldRedirectOnCallDialing(makePayload(), 4, true, 'SALES')).toBe(true);
+  });
+});

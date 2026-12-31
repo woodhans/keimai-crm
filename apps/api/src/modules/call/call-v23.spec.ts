@@ -605,3 +605,36 @@ describe('CH-56 通话录音', () => {
     await expect(service.recordingOf(9, actor(99, ROLE.SALES))).rejects.toMatchObject({ code: 40302 });
   });
 });
+
+describe('CH-68 管理员拨号不发布跳转事件', () => {
+  // 复用上方 makeHarness 需在同一文件作用域：此用例直接追加在 call-v23.spec.ts 末尾
+  it('ADMIN 签发令牌时不发布 call.dialing（管理员 PC 绝不跳转）', async () => {
+    // 通过本文件已有的 makeHarness 构造（闭包在上一 describe 内不可见，故此处独立构造）
+    const tokens = { create: vi.fn((v: unknown) => v), save: vi.fn() };
+    const customers = {
+      findOne: vi.fn().mockResolvedValue({
+        id: 7,
+        ownerId: null,
+        phoneEnc: Buffer.from('enc'),
+        morePhones: null,
+      } as CustomerEntity),
+    };
+    const thresholds = { effectiveForToken: vi.fn().mockResolvedValue({ sec: 30, level: 'L1', configId: 1 }) };
+    const blind = { blindIndex: vi.fn().mockReturnValue('hash:13800000001') };
+    const events = { publish: vi.fn().mockResolvedValue(undefined) };
+    const service = new CallTokenService(
+      tokens as never,
+      customers as never,
+      { save: vi.fn() } as never,
+      thresholds as never,
+      { decrypt: vi.fn().mockReturnValue('13800000001'), encrypt: vi.fn() } as never,
+      blind as never,
+      events as never,
+    );
+    await service.issue(
+      { customerId: 7, appVersion: '2.1.0', deviceId: 'd1', clientRequestId: 'c1' },
+      actor(1, ROLE.ADMIN),
+    );
+    expect(events.publish).not.toHaveBeenCalled();
+  });
+});
