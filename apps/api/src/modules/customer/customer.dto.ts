@@ -27,6 +27,12 @@ export interface UpdatePhonesResponse {
 }
 
 export class CustomerListQuery {
+  /** CH-71：按归属业务员筛选（独立参数名，避开 DataScopeInterceptor 对 ownerId 的全局剥离；受角色守卫）。 */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  public ownerFilterId?: number;
+
   /**
    * CH-28：客户姓名模糊搜索。
    * ★ 不可用 name 作字段名：Nest ValidationPipe 把 DTO transform 为函数对象，
@@ -95,6 +101,8 @@ export interface CustomerListItem {
   readonly ownerId: number | null;
   /** 归属业务员姓名（sys_user.name）；ownerId 为 NULL（公共池）时为 null。 */
   readonly ownerName: string | null;
+  /** CH-71：完整归属路径（如「张三 - 李四」）；无历史归属时为 null。 */
+  readonly ownerPath?: string | null;
   readonly poolStatus: string;
   readonly status: string;
   /** 乐观锁版本：前端不展示，但抢领 / 分配 / 回收必须回传。 */

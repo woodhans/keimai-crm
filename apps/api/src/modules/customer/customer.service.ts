@@ -12,6 +12,7 @@ import { DataSource, FindOptionsWhere, In, IsNull, Like, Repository, SelectQuery
 import {
   ERROR_CODE,
   EVENT_NAME,
+  ROLE,
   normalizeImportDate,
   normalizeImportMorePhones,
   normalizeImportPhones,
@@ -80,6 +81,21 @@ export class CustomerService {
       'c.status',
       'c.version',
     ]);
+    // CH-71：ownerId 筛选权限守卫 —— 主管仅所辖业务员，管理员可筛主管+业务员，业务员仅本人。
+    if (query.ownerFilterId !== undefined && actor !== undefined) {
+      if (actor.role === ROLE.ADMIN) {
+        // 管理员可筛任意业务主管/业务员
+      } else if (actor.role === ROLE.SUPERVISOR) {
+        const sub = await this.users.findOne({
+          where: { id: query.ownerFilterId, supervisorId: actor.id, role: ROLE.SALES },
+          select: { id: true },
+        });
+        if (sub === null) throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
+      } else if (query.ownerFilterId !== actor.id) {
+        throw new BizException(ERROR_CODE.DATA_SCOPE_FORBIDDEN);
+      }
+      qb.andWhere('c.owner_id = :ownerId', { ownerId: query.ownerFilterId });
+    }
     if (query.keyword !== undefined && query.keyword.trim() !== '') {
       qb.andWhere('c.name LIKE :keyword', { keyword: `%${query.keyword.trim()}%` });
     }
@@ -103,8 +119,9 @@ export class CustomerService {
     qb.orderBy('c.id', 'DESC').take(pageSize).skip((page - 1) * pageSize);
     const [rows, total] = await qb.getManyAndCount();
     const names = await this.ownerNameMap(rows);
+    const paths = await this.ownerPathMap(rows.map((row) => Number(row.id)));
     const items = rows.map((row) => {
-      const item = this.toListItem(row, names);
+      const item = { ...this.toListItem(row, names), ownerPath: paths.get(Number(row.id)) ?? null };
       if (actor === undefined) return item;
       // 与 detail 共用同一明文判定函数，且只下发 DataScope 已过滤出的客户。
       const plainAllowed = canReadPlainPhoneForCustomer(actor.role, row.ownerId, actor.id);
@@ -382,8 +399,9 @@ export class CustomerService {
       skip: (page - 1) * pageSize,
     });
     // CH-54：公共池列表与 GET /customers 同口径下发明文手机号（全角色已授权），并记批量审计。
+    const paths = await this.ownerPathMap(rows.map((row) => Number(row.id)));
     const items = rows.map((row) => {
-      const item = this.toListItem(row, new Map());
+      const item = { ...this.toListItem(row, new Map()), ownerPath: paths.get(Number(row.id)) ?? null };
       if (actor === undefined) return item;
       const plainAllowed = canReadPlainPhoneForCustomer(actor.role, row.ownerId, actor.id);
       const phonePlain = plainAllowed ? this.aes.decrypt(row.phoneEnc.toString('utf8')) : null;
@@ -621,6 +639,75 @@ export class CustomerService {
   }
 
   /** 批量取归属业务员姓名；无归属行不触发查询。 */
+  /**
+   * CH-71：按操作日志批量计算客户完整归属路径（如「张三-李四」）。
+   * CLAIM / ASSIGN 记录新归属，RECYCLED / RECLAIM 记录回流公共池；
+   * 单批查询，不在行循环里查库。
+   */
+  private async ownerPathMap(ids: readonly number[]): Promise<Map<number, string>> {
+    const validIds = [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))];
+    if (validIds.length === 0) return new Map();
+    const logs = await this.logs.find({
+      where: {
+        bizType: 'CUSTOMER',
+        bizId: In(validIds),
+        action: In([
+          'CUSTOMER_CLAIMED',
+          'CUSTOMER_ASSIGNED',
+          'CUSTOMER_RECYCLED',
+          'CUSTOMER_RECLAIMED',
+        ]),
+      },
+      order: { id: 'ASC' },
+    });
+    const userIds = new Set<number>();
+    for (const log of logs) {
+      if (log.userId !== null && log.userId !== undefined) userIds.add(Number(log.userId));
+      const assignee = log.detail?.['assigneeId'];
+      if (typeof assignee === 'number') userIds.add(assignee);
+    }
+    const users =
+      userIds.size > 0
+        ? await this.users.find({ where: { id: In([...userIds]) }, select: ['id', 'name'] })
+        : [];
+    const names = new Map(users.map((user) => [Number(user.id), user.name]));
+    const sequence = new Map<number, number[]>();
+    for (const log of logs) {
+      const cid = Number(log.bizId);
+      if (!Number.isInteger(cid)) continue;
+      let owner: number | null = null;
+      if (log.action === 'CUSTOMER_CLAIMED' || log.action === 'CUSTOMER_RECLAIMED') {
+        owner = log.userId === null ? null : Number(log.userId);
+      } else if (log.action === 'CUSTOMER_ASSIGNED') {
+        const assignee = log.detail?.['assigneeId'];
+        owner = typeof assignee === 'number' ? assignee : null;
+      }
+      const list = sequence.get(cid) ?? [];
+      if (owner === null) {
+        // 回流公共池：仅打断相邻重复归属，路径中按首次出现顺序保留历史业务员。
+        const last = list[list.length - 1];
+        if (last !== null && last !== undefined) list.push(0);
+      } else {
+        const last = list[list.length - 1];
+        if (last !== owner) list.push(owner);
+      }
+      sequence.set(cid, list);
+    }
+    const result = new Map<number, string>();
+    for (const [cid, list] of sequence) {
+      const seen = new Set<number>();
+      const path: string[] = [];
+      for (const uid of list) {
+        if (uid === 0 || seen.has(uid)) continue;
+        seen.add(uid);
+        const name = names.get(uid);
+        if (name) path.push(name);
+      }
+      if (path.length > 0) result.set(cid, path.join('-'));
+    }
+    return result;
+  }
+
   private async ownerNameMap(rows: readonly CustomerEntity[]): Promise<Map<string, string>> {
     const ids = [
       ...new Set(

@@ -34,6 +34,8 @@ export interface CustomerListItem {
   readonly ownerId: number | null;
   /** 归属业务员姓名（sys_user.name）；公共池（ownerId=null）为 null。 */
   readonly ownerName: string | null;
+  /** CH-71：完整归属路径（如「张三-李四」）。 */
+  readonly ownerPath?: string | null;
   readonly poolStatus: string;
   readonly status: string;
   readonly version: number;
@@ -66,6 +68,8 @@ export interface TrajectoryItem {
 }
 
 export interface CustomerListQuery {
+  /** CH-71：按归属业务员筛选（受角色权限守卫）。 */
+  readonly ownerFilterId?: number;
   /** CH-28：客户姓名模糊搜索（避开 Function.name 冲突，服务端字段名为 keyword）。 */
   readonly keyword?: string;
   readonly poolStatus?: string;

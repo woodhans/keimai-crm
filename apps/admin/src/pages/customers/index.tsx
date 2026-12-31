@@ -15,6 +15,7 @@ import {
   Spin,
   Switch,
   Table,
+  Tag,
   Typography,
   Upload,
   message,
@@ -66,6 +67,8 @@ export function CustomersPage(): ReactElement {
   const [industryFilter, setIndustryFilter] = useState<string>('');
   const [addressFilter, setAddressFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
+  /** CH-71：按归属业务员筛选（仅 ADMIN / SUPERVISOR 可见）。 */
+  const [ownerFilter, setOwnerFilter] = useState<number | undefined>(undefined);
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
   const [detailOpen, setDetailOpen] = useState<boolean>(false);
   const [trajectory, setTrajectory] = useState<readonly TrajectoryItem[]>([]);
@@ -90,6 +93,13 @@ export function CustomersPage(): ReactElement {
     queryFn: listIndustries,
   });
 
+  /** CH-71：业务员筛选项——后端已按角色收窄（ADMIN 全部主管+业务员，SUPERVISOR 仅所辖业务员）。 */
+  const ownerUsersQuery = useQuery({
+    queryKey: ['owner-filter-users', role, currentUserId],
+    queryFn: () => listUsers({ page: 1, pageSize: 200, status: 1 }),
+    enabled: role === ROLE.ADMIN || role === ROLE.SUPERVISOR,
+  });
+
   const query = useQuery({
     queryKey: [
       'customers',
@@ -100,11 +110,13 @@ export function CustomersPage(): ReactElement {
       industryFilter,
       addressFilter,
       statusFilter,
+      ownerFilter,
     ],
     queryFn: () =>
       listCustomersPaged({
         page,
         pageSize,
+        ...(ownerFilter !== undefined ? { ownerFilterId: ownerFilter } : {}),
         ...(nameFilter.trim() !== '' ? { keyword: nameFilter.trim() } : {}),
         ...(industryFilter.trim() !== '' ? { industry: industryFilter.trim() } : {}),
         ...(addressFilter.trim() !== '' ? { registeredAddress: addressFilter.trim() } : {}),
@@ -262,6 +274,20 @@ export function CustomersPage(): ReactElement {
       key: 'company',
       width: 220,
       render: (value: string | null) => <Text>{value ?? '—'}</Text>,
+    },
+    {
+      title: '客户归属',
+      key: 'ownerPath',
+      width: 220,
+      render: (_value: unknown, row: CustomerListItem) =>
+        row.ownerId === null ? (
+          <Space size={4} wrap>
+            <Tag color="orange">公共池</Tag>
+            {row.ownerPath && <Text type="secondary">曾归属：{row.ownerPath}</Text>}
+          </Space>
+        ) : (
+          <Text>{row.ownerPath ?? row.ownerName ?? `#${row.ownerId}`}</Text>
+        ),
     },
     { title: '所属行业', dataIndex: 'industry', key: 'industry', width: 140 },
     {
@@ -423,6 +449,24 @@ export function CustomersPage(): ReactElement {
               setPage(1);
             }}
           />
+          {(role === ROLE.ADMIN || role === ROLE.SUPERVISOR) && (
+            <Select<number>
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="业务员筛选（全部）"
+              style={{ width: 200 }}
+              value={ownerFilter}
+              options={(ownerUsersQuery.data?.items ?? []).map((user: UserItem) => ({
+                value: user.id,
+                label: `${user.name}（${user.role === ROLE.SUPERVISOR ? '主管' : '业务员'}）`,
+              }))}
+              onChange={(value): void => {
+                setOwnerFilter(value);
+                setPage(1);
+              }}
+            />
+          )}
           <Select<string>
             allowClear
             placeholder="状态筛选"
@@ -440,13 +484,15 @@ export function CustomersPage(): ReactElement {
           {(nameFilter !== '' ||
             industryFilter !== '' ||
             addressFilter !== '' ||
-            statusFilter !== undefined) && (
+            statusFilter !== undefined ||
+            ownerFilter !== undefined) && (
             <Button
               onClick={(): void => {
                 setNameFilter('');
                 setIndustryFilter('');
                 setAddressFilter('');
                 setStatusFilter(undefined);
+                setOwnerFilter(undefined);
                 setPage(1);
               }}
             >

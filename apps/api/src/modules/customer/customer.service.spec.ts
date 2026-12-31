@@ -20,7 +20,8 @@ function makeService(overrides: {
     findOne: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
   };
-  logs: { save: ReturnType<typeof vi.fn> };
+  logs: { find: ReturnType<typeof vi.fn>; save: ReturnType<typeof vi.fn> };
+  users: { find: ReturnType<typeof vi.fn>; findOne: ReturnType<typeof vi.fn> };
   whereClauses: string[];
   setCalls: unknown[];
   updateCalls: Array<{ id: number; value: Row }>;
@@ -28,7 +29,10 @@ function makeService(overrides: {
   const whereClauses = overrides.whereClauses ?? [];
   const setCalls: unknown[] = [];
   const updateCalls: Array<{ id: number; value: Row }> = [];
-  const logs = { save: vi.fn().mockResolvedValue({}) };
+  const logs = {
+    save: vi.fn().mockResolvedValue({}),
+    find: vi.fn().mockResolvedValue([]),
+  };
   const qb = {
     select: vi.fn().mockReturnThis(),
     take: vi.fn().mockReturnThis(),
@@ -70,6 +74,7 @@ function makeService(overrides: {
       (overrides.poolRows ?? []).length,
     ]),
   };
+  const users = { find: vi.fn().mockResolvedValue([]), findOne: vi.fn().mockResolvedValue(null) };
   const service = new CustomerService(
     customers as never,
     logs as never,
@@ -77,9 +82,9 @@ function makeService(overrides: {
     { decrypt: vi.fn(() => '13812342337'), encrypt: vi.fn((p: string) => `cipher-${p}`) } as never,
     { blindIndex: vi.fn((p: string) => `hash-${p}`) } as never,
     { publish: vi.fn().mockResolvedValue(undefined) } as never,
-    { find: vi.fn().mockResolvedValue([]) } as never,
+    users as never,
   );
-  return { service, customers, logs, whereClauses, setCalls, updateCalls };
+  return { service, customers, logs, users, whereClauses, setCalls, updateCalls };
 }
 
 describe('客户详情明文手机号（所有角色可见）且必记日志', () => {
@@ -521,5 +526,64 @@ describe('CH-57 / CH-59 客户详情备注编辑（无字数上限）', () => {
     const { service, customers } = makeService({});
     customers.findOne = vi.fn().mockResolvedValue(null);
     await expect(service.updateRemark(999, 'note', 4)).rejects.toMatchObject({ code: 40401 });
+  });
+});
+
+describe('CH-71 客户归属路径与业务员筛选权限守卫', () => {
+  const baseRow: Row = {
+    id: 7001,
+    name: '路径客户',
+    phoneEnc: Buffer.from('cipher'),
+    phoneHash: 'h',
+    phoneMask: '138****2337',
+    ownerId: 4,
+    ownerName: '李四',
+    poolStatus: 'ASSIGNED',
+    status: 'ASSIGNED',
+    version: 1,
+    wechatId: null,
+    remark: '',
+    company: null,
+    title: null,
+    source: null,
+  };
+
+  it('归属路径：张三 → 回流公共池 → 李四，显示「张三-李四」', async () => {
+    const { service, logs, users } = makeService({ listRows: [baseRow] });
+    (logs as unknown as { find: ReturnType<typeof vi.fn> }).find = vi.fn().mockResolvedValue([
+      { bizId: 7001, action: 'CUSTOMER_CLAIMED', userId: 10, detail: null },
+      { bizId: 7001, action: 'CUSTOMER_RECYCLED', userId: 10, detail: null },
+      { bizId: 7001, action: 'CUSTOMER_ASSIGNED', userId: 1, detail: { assigneeId: 4 } },
+    ]);
+    (users as unknown as { find: ReturnType<typeof vi.fn> }).find = vi.fn().mockResolvedValue([
+      { id: 10, name: '张三' },
+      { id: 4, name: '李四' },
+    ]);
+    const result = await service.list(
+      { sql: '1=1', ownerId: 1 } as never,
+      { page: 1, pageSize: 20 },
+      { id: 1, role: ROLE.ADMIN },
+    );
+    expect((result as unknown as { items: Array<{ ownerPath?: string }> }).items[0]?.ownerPath)
+      .toBe('张三-李四');
+  });
+
+  it('主管只能筛所辖业务员，管理员可筛任意，业务员只能筛本人', async () => {
+    const { service, users, whereClauses } = makeService({ listRows: [] });
+    (users as unknown as { findOne: ReturnType<typeof vi.fn> }).findOne = vi.fn()
+      .mockResolvedValueOnce({ id: 4 })
+      .mockResolvedValueOnce(null);
+    const scope = { sql: '1=1', ownerId: 1 } as never;
+    await expect(service.list(scope, { ownerFilterId: 4 }, { id: 11, role: ROLE.SUPERVISOR }))
+      .resolves.toBeDefined();
+    expect(whereClauses).toContain('c.owner_id = :ownerId');
+    await expect(service.list(scope, { ownerFilterId: 99 }, { id: 11, role: ROLE.SUPERVISOR }))
+      .rejects.toMatchObject({ code: 40302 });
+    await expect(service.list(scope, { ownerFilterId: 99 }, { id: 1, role: ROLE.ADMIN }))
+      .resolves.toBeDefined();
+    await expect(service.list(scope, { ownerFilterId: 4 }, { id: 4, role: ROLE.SALES }))
+      .resolves.toBeDefined();
+    await expect(service.list(scope, { ownerFilterId: 5 }, { id: 4, role: ROLE.SALES }))
+      .rejects.toMatchObject({ code: 40302 });
   });
 });
