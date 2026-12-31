@@ -455,6 +455,7 @@ export function CustomersPage(): ReactElement {
           )}
         </Space>
         <Table<CustomerListItem>
+          className="km-row-hover"
           rowKey="id"
           columns={columns}
           dataSource={[...rows]}

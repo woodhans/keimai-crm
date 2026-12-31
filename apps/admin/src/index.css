@@ -9,3 +9,13 @@ body,
   min-height: 100%;
   margin: 0;
 }
+
+/* CH-70：客户资料 / 公共池列表鼠标移入整行高亮（与主题深绿呼应） */
+.km-row-hover .ant-table-tbody > tr.ant-table-row:hover > td,
+.km-row-hover .ant-table-tbody > tr.ant-table-row:hover .ant-table-cell {
+  background: #e6f2ea !important;
+  transition: background-color 0.15s ease;
+}
+.km-row-hover .ant-table-tbody > tr.ant-table-row:hover > td:first-child {
+  box-shadow: inset 3px 0 0 #1e3d2b;
+}

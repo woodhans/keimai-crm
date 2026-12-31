@@ -282,6 +282,7 @@ export function PoolPage(): ReactElement {
           )}
         </Space>
         <Table<PoolItem>
+          className="km-row-hover"
           rowKey="id"
           columns={columns}
           dataSource={[...rows]}
