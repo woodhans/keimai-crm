@@ -56,9 +56,11 @@ export function judgeCall(input: JudgeCallInput): JudgeCallResult {
   if (input.missed === true) {
     return { isValid: false, isCountedPerformance: 0, reasonCode: 'MISSED' };
   }
-  if (!input.ownershipValid) {
-    return { isValid: false, isCountedPerformance: 0, reasonCode: 'OWNERSHIP_INVALID' };
-  }
+  // CH-65：通话有效性只由「是否接通 + 时长 >= 签发阈值」决定。
+  // 业务员拨打公共池客户（owner_id 为空）时 ownershipValid 恒为 0，若继续以归属拦截，
+  // 即使通话 56 秒 / 71 秒也会被判无效，与用户口径「超过 30 秒即有效」冲突。
+  // ownershipValid 仍落库留痕供审计，不再作为 isValid / isCountedPerformance 门槛。
+  void input.ownershipValid;
 
   // 临界：durationSec == thresholdSnapshotSec 判为有效（30/30 → true）。
   const valid = input.durationSec >= input.thresholdSnapshotSec;

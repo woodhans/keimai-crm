@@ -10,16 +10,36 @@ import retrofit2.HttpException
  * - nginx 限流：HTTP 429 → BizError(42901)
  * - 其余（超时、断网、5xx、502）→ NetworkError，交给离线队列重试
  */
-suspend fun <T : Any> callApi(block: suspend () -> ApiEnvelope<T>): ApiResult<T> = try {
+/**
+ * CH-67：40101 自愈钩子（由 Application 注入 SessionRefresher.refresh）。
+ * 令牌旋转竞态 / 过期时先刷新（失败则静默重登），再重试原请求一次，用户无感。
+ */
+@Volatile
+var unauthorizedRecovery: (suspend () -> Boolean)? = null
+
+suspend fun <T : Any> callApi(block: suspend () -> ApiEnvelope<T>): ApiResult<T> =
+    callApi(block, allowRecovery = true)
+
+private suspend fun <T : Any> callApi(
+    block: suspend () -> ApiEnvelope<T>,
+    allowRecovery: Boolean,
+): ApiResult<T> = try {
     val envelope = block()
     val data = envelope.data
     when {
         envelope.code == ErrorCodes.OK && data != null -> ApiResult.Success(data)
         envelope.code == ErrorCodes.OK -> ApiResult.BizError(ErrorCodes.INTERNAL_ERROR, "empty data")
+        envelope.code == ErrorCodes.UNAUTHORIZED && allowRecovery &&
+            unauthorizedRecovery?.invoke() == true -> callApi(block, allowRecovery = false)
         else -> ApiResult.BizError(envelope.code, envelope.message)
     }
 } catch (error: HttpException) {
-    ApiResult.BizError(httpStatusToBizCode(error.code()), error.message())
+    val code = httpStatusToBizCode(error.code())
+    if (code == ErrorCodes.UNAUTHORIZED && allowRecovery && unauthorizedRecovery?.invoke() == true) {
+        callApi(block, allowRecovery = false)
+    } else {
+        ApiResult.BizError(code, error.message())
+    }
 } catch (error: Exception) {
     ApiResult.NetworkError(error)
 }

@@ -9,7 +9,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { EVENT_NAME } from '@keimai/shared';
+import { EVENT_NAME, ROLE } from '@keimai/shared';
+import { useAuthStore } from '../stores/auth';
 import { subscribeCallDialing } from './callDialingBus';
 import { createEnvelopeHandler, withNamespace } from './useWsEvent';
 
@@ -53,9 +54,11 @@ describe('createEnvelopeHandler（CH-53 事件分发）', () => {
     const onEvent = vi.fn();
     const listener = vi.fn();
     const off = subscribeCallDialing(listener);
+    useAuthStore.setState({ user: { id: 4, account: 'chen_cy', role: ROLE.SALES } });
     const envelope = {
       eventId: 'ws-dial-001',
       eventName: EVENT_NAME.CALL_DIALING,
+      scope: { type: 'USER', id: 4 },
       payload: {
         salesId: 4,
         customerId: 3062,
@@ -78,9 +81,11 @@ describe('createEnvelopeHandler（CH-53 事件分发）', () => {
     const onEvent = vi.fn();
     const listener = vi.fn();
     const off = subscribeCallDialing(listener);
+    useAuthStore.setState({ user: { id: 4, account: 'chen_cy', role: ROLE.SALES } });
     const envelope = {
       eventId: 'ws-dial-002',
       eventName: EVENT_NAME.CALL_DIALING,
+      scope: { type: 'USER', id: 4 },
       payload: {
         salesId: 4,
         customerId: 3062,
@@ -107,5 +112,31 @@ describe('createEnvelopeHandler（CH-53 事件分发）', () => {
     handler({ eventName: 123 });
     handler({ eventName: 'unknown.event' });
     expect(onEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('CH-66 call.dialing scope 隔离', () => {
+  it('非本人 scope 的拨号事件不投递跳转总线', () => {
+    useAuthStore.setState({ user: { id: 9, account: 'other', role: ROLE.ADMIN } });
+    const onEvent = vi.fn();
+    const listener = vi.fn();
+    const off = subscribeCallDialing(listener);
+    const handler = createEnvelopeHandler(onEvent);
+    handler({
+      eventId: 'ws-dial-other',
+      eventName: EVENT_NAME.CALL_DIALING,
+      scope: { type: 'USER', id: 4 },
+      payload: {
+        salesId: 4,
+        customerId: 3062,
+        callToken: 'token-other',
+        sourceSim: null,
+        issuedAt: '2026-12-26T08:00:00.000Z',
+        manualDial: false,
+      },
+    });
+    expect(onEvent).toHaveBeenCalledWith(EVENT_NAME.CALL_DIALING);
+    expect(listener).not.toHaveBeenCalled();
+    off();
   });
 });

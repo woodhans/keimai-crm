@@ -12,6 +12,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import javax.inject.Inject
+import javax.inject.Provider
 import javax.inject.Singleton
 
 /**
@@ -24,6 +25,8 @@ import javax.inject.Singleton
 class SessionRefresher @Inject constructor(
     private val store: TokenStore,
     private val json: Json,
+    // Lazy 打破 DI 环：ApiService → OkHttpClient → TokenAuthenticator → SessionRefresher。
+    private val api: Provider<ApiService>,
 ) {
 
     private val client = OkHttpClient.Builder().build()
@@ -33,12 +36,33 @@ class SessionRefresher @Inject constructor(
      * CH-56：长效保活——距 access token 过期不足 10 分钟时主动旋转续期。
      * 不因刷新失败清会话，只有手动退出登录才失效。
      */
-    suspend fun ensureFresh(): Boolean {
+    suspend fun ensureFresh(force: Boolean = false): Boolean {
         if (store.accessToken == null) return false
-        if (accessTokenExpiryMs(store.accessToken) > System.currentTimeMillis() + 10 * 60 * 1000L) {
+        if (!force && accessTokenExpiryMs(store.accessToken) > System.currentTimeMillis() + 10 * 60 * 1000L) {
             return true
         }
         return refresh()
+    }
+
+    /** CH-67：刷新失败时用加密记住的账号密码静默重登，保证手动退出前登录态永不失效。 */
+    private suspend fun silentRelogin(): Boolean {
+        if (!store.rememberCredentials) return false
+        val account = store.rememberedAccount ?: return false
+        val password = store.rememberedPassword ?: return false
+        return try {
+            val envelope = api.get().login(LoginRequest(account.trim(), password))
+            if (envelope.code == ErrorCodes.OK && envelope.data != null) {
+                store.saveSession(envelope.data)
+                fetchNonce()
+                Log.i(TAG, "silent relogin succeeded for ${envelope.data.user.account}")
+                true
+            } else {
+                false
+            }
+        } catch (error: Throwable) {
+            Log.w(TAG, "silent relogin failed: ${error.javaClass.simpleName} ${error.message}")
+            false
+        }
     }
 
     /** access JWT 的 exp（毫秒）；解析失败返回 0，触发保守刷新。 */
@@ -95,8 +119,12 @@ class SessionRefresher @Inject constructor(
             false
         }
 
-        if (refreshed) fetchNonce()
-        refreshed
+        if (refreshed) {
+            fetchNonce()
+            true
+        } else {
+            silentRelogin()
+        }
     }
 
     /** 拉取一次性签名 nonce（@Public，无需鉴权）。失败不阻断主链路。 */

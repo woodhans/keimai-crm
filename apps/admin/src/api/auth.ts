@@ -32,6 +32,7 @@ export function refresh(refreshToken: string): Promise<LoginResponse> {
   return apiPost<LoginResponse>('/auth/refresh', { refreshToken });
 }
 
+
 export function nonce(): Promise<NonceResponse> {
   return apiGet<NonceResponse>('/auth/nonce');
 }

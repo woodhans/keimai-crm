@@ -10,7 +10,7 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from 'axios';
 import { APP_CONTRACT, ERROR_CODE, errorMessage } from '@keimai/shared';
-import { AUTH_TOKEN_KEY, useAuthStore } from '../stores/auth';
+import { AUTH_REFRESH_KEY, AUTH_TOKEN_KEY, useAuthStore } from '../stores/auth';
 
 /**
  * CH-30：会话失效（业务码 40101 / 真实 HTTP 401）自动跳登录页。
@@ -75,30 +75,130 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig): InternalAxios
   return config;
 });
 
+interface LoginEnvelope {
+  readonly code: number;
+  readonly data: {
+    readonly accessToken: string;
+    readonly refreshToken: string;
+    readonly expiresIn: number;
+    readonly user: { readonly id: number; readonly account: string; readonly role: string };
+  } | null;
+}
+
+let refreshInFlight: Promise<string | null> | null = null;
+
+/** CH-67：绕过 api 拦截器刷新令牌；并发 401 共用一次刷新，避免旋转竞态互相踢下线。 */
+async function refreshAccessToken(): Promise<string | null> {
+  const refreshToken =
+    typeof localStorage === 'undefined' ? null : localStorage.getItem(AUTH_REFRESH_KEY);
+  if (refreshToken === null || refreshToken.length === 0) return null;
+  try {
+    const response = await axios.post<LoginEnvelope>(
+      `${base}${APP_CONTRACT.GLOBAL_PREFIX}/auth/refresh`,
+      { refreshToken },
+      { timeout: 15_000 },
+    );
+    const body = response.data;
+    if (body.code === ERROR_CODE.OK && body.data !== null) {
+      useAuthStore.getState().setTokens(body.data.accessToken, body.data.refreshToken);
+      return body.data.accessToken;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function refreshOnce(): Promise<string | null> {
+  if (refreshInFlight === null) {
+    refreshInFlight = refreshAccessToken().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+/** 解析 access JWT 的 exp（秒）；解析失败返回 0，触发保守刷新。 */
+export function accessTokenExpiryMs(token: string | null): number {
+  if (token === null || token.length === 0) return 0;
+  const parts = token.split('.');
+  if (parts.length !== 3) return 0;
+  try {
+    const segment = parts[1]?.replace(/-/g, '+').replace(/_/g, '/') ?? '';
+    const padded = segment + '='.repeat((4 - (segment.length % 4)) % 4);
+    const json =
+      typeof Buffer !== 'undefined'
+        ? Buffer.from(padded, 'base64').toString('utf8')
+        : decodeURIComponent(
+            Array.from(atob(padded))
+              .map((c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`)
+              .join(''),
+          );
+    const payload = JSON.parse(json) as { exp?: unknown };
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** CH-67：PC 端后台主动续期（每 5 分钟 + 窗口聚焦），避免 token 过期被动登出。 */
+export function startTokenKeepAlive(): void {
+  const tick = (): void => {
+    const token = useAuthStore.getState().accessToken;
+    if (token === null || token.length === 0) return;
+    const exp = accessTokenExpiryMs(token);
+    if (exp === 0 || exp - Date.now() < 10 * 60 * 1000) void refreshOnce();
+  };
+  window.setInterval(tick, 5 * 60 * 1000);
+  window.addEventListener('focus', tick);
+  tick();
+}
+
+/** 401/40101 时先刷新令牌并重试原请求一次；刷新失败再跳登录页。 */
+async function recoverUnauthorized(
+  config: InternalAxiosRequestConfig | undefined,
+): Promise<AxiosResponse<ApiEnvelope<unknown>> | null> {
+  const url = config?.url ?? '';
+  if (config === undefined || !shouldRedirectToLogin(url, typeof window === 'undefined' ? '' : window.location.pathname)) {
+    return null;
+  }
+  if (url.includes('/auth/refresh')) return null;
+  const token = await refreshOnce();
+  if (token === null) {
+    handleUnauthorized(url);
+    return null;
+  }
+  config.headers = config.headers ?? {};
+  (config.headers as Record<string, unknown>).Authorization = `Bearer ${token}`;
+  return api(config);
+}
+
 api.interceptors.response.use(
-  (response: AxiosResponse<ApiEnvelope<unknown>>): AxiosResponse<ApiEnvelope<unknown>> => {
+  async (response: AxiosResponse<ApiEnvelope<unknown>>): Promise<AxiosResponse<ApiEnvelope<unknown>>> => {
     const body: ApiEnvelope<unknown> | null | undefined = response.data;
     if (body === null || body === undefined || typeof body.code !== 'number') {
       throw new BizError(ERROR_CODE.INTERNAL_ERROR, 'Invalid API response envelope');
     }
+    if (body.code === ERROR_CODE.UNAUTHORIZED) {
+      const recovered = await recoverUnauthorized(response.config);
+      if (recovered !== null) return recovered;
+      throw new BizError(body.code, body.message || errorMessage(body.code));
+    }
     if (body.code !== ERROR_CODE.OK) {
-      // CH-30：后端业务错误走 HTTP 200 + code，40101 在此分支识别。
-      if (body.code === ERROR_CODE.UNAUTHORIZED) {
-        handleUnauthorized(response.config?.url);
-      }
       throw new BizError(body.code, body.message || errorMessage(body.code));
     }
     return response;
   },
-  (error: unknown): never => {
+  async (error: unknown): Promise<AxiosResponse<ApiEnvelope<unknown>>> => {
     const ax = error as {
       response?: { status?: number; data?: { code?: number; message?: string } };
-      config?: { url?: string };
+      config?: InternalAxiosRequestConfig;
       message?: string;
     } | null;
     const code: number | undefined = ax?.response?.data?.code;
-    // CH-30：真实 HTTP 401（如网关层拦截）也跳登录页。
     if (ax?.response?.status === 401 || code === ERROR_CODE.UNAUTHORIZED) {
+      const recovered = await recoverUnauthorized(ax?.config);
+      if (recovered !== null) return recovered;
       handleUnauthorized(ax?.config?.url);
       throw new BizError(
         ERROR_CODE.UNAUTHORIZED,

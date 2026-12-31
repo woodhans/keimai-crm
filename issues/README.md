@@ -21,6 +21,10 @@
 | 015 | APP 缺少「有效沟通登记」入口 | 中（PRD 未落地） | **CLOSED**（2026-12-16 / CH-40） | `mobile/.../feature/followup/`、`ReportUploadWorker.kt` |
 | 016 | APP 呼叫报 42201「提交数据不合法」（显式 null 字段被 zod 拒绝） | 高（阻塞拨号） | **CLOSED**（2026-12-25 / CH-47） | `apps/api/src/modules/call/call.dto.ts`、`mobile/.../data/repo/CallRepository.kt` |
 | 017 | 需求 5（二期）：PC 点击呼叫 → 同账号 APP 自动拨号（多号码弹窗选号） | 中（跨端联动） | OPEN（二期，已评估） | `issues/017-pc-call-to-app-auto-dial.md`、`docs/跨端联动方案评估_需求4与5.md` |
+| 018 | CH-55~CH-64 线上问题修复汇总（上报链路、默认地址、明文、导入、主管通话范围等 10 项） | 高（线上闭环） | **CLOSED**（2026-12-26~30 / CH-55~CH-64） | `issues/018-ch55-to-ch64-fixes.md`、`docs/更新记录.md` V1.21 |
+| 019 | 超过 30 秒通话仍被标注无效（公共池客户归属拦截） | 高（业务核心） | **CLOSED**（2026-12-31 / CH-65） | `issues/019-over-30s-call-invalid.md`、`apps/api/src/modules/call/call-judge.domain.ts` |
+| 020 | APP 拨号导致所有在线 PC 账号都跳转详情 | 高（跨端串号） | **CLOSED**（2026-12-31 / CH-66） | `issues/020-call-dialing-broadcast.md`、`apps/api/src/modules/websocket/events.gateway.ts` |
+| 021 | APP / PC 登录后令牌仍失效、PC 缺记住账号密码 | 高（登录态） | **CLOSED**（2026-12-31 / CH-67） | `issues/021-persistent-login.md`、`apps/admin/src/api/client.ts`、`mobile/.../ApiCall.kt` |
 
 已修复（同日，见 `tests/local_runtime_validation.md`）：
 

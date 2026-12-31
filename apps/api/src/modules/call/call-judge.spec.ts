@@ -81,9 +81,12 @@ describe('队列排除与置信度', () => {
     expect(result.reasonCode).toBe('LOW_CONFIDENCE');
   });
 
-  it('未接 / 归属无效一律无效', () => {
+  it('未接一律无效；CH-65 归属不再拦截有效判定', () => {
     expect(judgeCall(baseInput({ missed: true })).isValid).toBe(false);
-    expect(judgeCall(baseInput({ ownershipValid: false })).isValid).toBe(false);
+    const publicPoolCall = judgeCall(baseInput({ ownershipValid: false, durationSec: 56 }));
+    expect(publicPoolCall.isValid).toBe(true);
+    expect(publicPoolCall.isCountedPerformance).toBe(1);
+    expect(publicPoolCall.reasonCode).toBeNull();
   });
 });
 

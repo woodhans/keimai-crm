@@ -72,7 +72,17 @@ export function createEnvelopeHandler(
     if (typeof eventName !== 'string') return;
     if (!REFRESH_EVENTS.includes(eventName)) return;
     onEvent(eventName);
-    if (eventName === EVENT_NAME.CALL_DIALING) emitCallDialing(raw);
+    // CH-66：前端二次校验 scope，只有「拨号人本人」的 call.dialing 才投递跳转总线。
+    if (eventName === EVENT_NAME.CALL_DIALING) {
+      const scope = (raw as { scope?: unknown }).scope;
+      const currentUserId = useAuthStore.getState().user?.id ?? null;
+      const scopedToMe =
+        typeof scope === 'object' &&
+        scope !== null &&
+        (scope as { type?: unknown }).type === 'USER' &&
+        (scope as { id?: unknown }).id === currentUserId;
+      if (scopedToMe) emitCallDialing(raw);
+    }
   };
 }
 

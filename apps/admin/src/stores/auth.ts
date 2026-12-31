@@ -8,6 +8,36 @@ import { ROLE, ROLE_DATA_SCOPE, type DataScope, type Role } from '@keimai/shared
 
 export const AUTH_TOKEN_KEY = 'km_access_token';
 export const AUTH_REFRESH_KEY = 'km_refresh_token';
+export const REMEMBER_ACCOUNT_KEY = 'km_remember_account';
+export const REMEMBER_PASSWORD_KEY = 'km_remember_password';
+export const REMEMBER_FLAG_KEY = 'km_remember_enabled';
+
+export interface RememberedCredentials {
+  readonly account: string;
+  readonly password: string;
+  readonly remember: boolean;
+}
+
+/** CH-67：记住账号密码（默认勾选），下次登录免输入；手动登出只清 token、不清凭据。 */
+export function readRememberedCredentials(): RememberedCredentials {
+  return {
+    account: readStored(REMEMBER_ACCOUNT_KEY) ?? '',
+    password: readStored(REMEMBER_PASSWORD_KEY) ?? '',
+    remember: readStored(REMEMBER_FLAG_KEY) !== '0',
+  };
+}
+
+export function saveRememberedCredentials(account: string, password: string): void {
+  writeStored(REMEMBER_FLAG_KEY, '1');
+  writeStored(REMEMBER_ACCOUNT_KEY, account);
+  writeStored(REMEMBER_PASSWORD_KEY, password);
+}
+
+export function clearRememberedCredentials(): void {
+  writeStored(REMEMBER_FLAG_KEY, '0');
+  clearStored(REMEMBER_ACCOUNT_KEY);
+  clearStored(REMEMBER_PASSWORD_KEY);
+}
 
 export interface AuthUser {
   readonly id: number;

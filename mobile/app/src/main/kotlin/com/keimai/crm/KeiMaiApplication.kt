@@ -5,6 +5,8 @@ import android.content.Intent
 import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.keimai.crm.core.net.SessionRefresher
+import com.keimai.crm.core.net.unauthorizedRecovery
 import dagger.hilt.android.HiltAndroidApp
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -22,6 +24,9 @@ class KeiMaiApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
+    @Inject
+    lateinit var refresher: SessionRefresher
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -30,6 +35,8 @@ class KeiMaiApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // CH-67：40101 自动刷新/静默重登并重试，登录态永不因令牌过期被动退出。
+        unauthorizedRecovery = { refresher.refresh() }
         // CH-32 真机诊断：未捕获异常显示到屏幕供截图反馈，同时写 logcat。
         // 这是兜底诊断，不替代崩溃修复；正常流程不会触发。
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->

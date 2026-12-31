@@ -7,9 +7,14 @@
  * 该函数**不依赖浏览器**（无 localStorage、无 DOM），故可用 node 环境直接测。
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ROLE } from '@keimai/shared';
-import { readSessionFromToken } from './auth';
+import {
+  clearRememberedCredentials,
+  readRememberedCredentials,
+  readSessionFromToken,
+  saveRememberedCredentials,
+} from './auth';
 
 /** 构造一个签名无关的 JWT（payload 段可解即可，本函数不校验签名）。 */
 function makeToken(payload: Record<string, unknown>): string {
@@ -96,5 +101,36 @@ describe('readSessionFromToken', () => {
     const session = readSessionFromToken(makeToken({ ...VALID_PAYLOAD, supervisorId: 3 }));
     expect(session?.role).toBe(ROLE.ADMIN);
     expect(session?.user.id).toBe(1);
+  });
+});
+
+describe('CH-67 记住账号密码', () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    (globalThis as unknown as { localStorage: unknown }).localStorage = {
+      getItem: (k: string): string | null => store.get(k) ?? null,
+      setItem: (k: string, v: string): void => {
+        store.set(k, v);
+      },
+      removeItem: (k: string): void => {
+        store.delete(k);
+      },
+    };
+  });
+  afterEach(() => {
+    delete (globalThis as unknown as { localStorage?: unknown }).localStorage;
+  });
+
+  it('默认记住开启，保存后可恢复账号密码，取消勾选后清空', () => {
+    expect(readRememberedCredentials()).toEqual({ account: '', password: '', remember: true });
+    saveRememberedCredentials('chen_cy', 'secret');
+    expect(readRememberedCredentials()).toEqual({
+      account: 'chen_cy',
+      password: 'secret',
+      remember: true,
+    });
+    clearRememberedCredentials();
+    expect(readRememberedCredentials()).toEqual({ account: '', password: '', remember: false });
   });
 });

@@ -15,7 +15,7 @@ import {
 } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
 import { Repository } from 'typeorm';
-import { EVENT_CHANNEL, ROLE, SOCKET_EVENT_NAME, type EventScope } from '@keimai/shared';
+import { EVENT_CHANNEL, EVENT_NAME, ROLE, SOCKET_EVENT_NAME, type EventScope } from '@keimai/shared';
 import { EventBusService } from '../../common/events/event-bus.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../../common/guards/roles.guard';
@@ -84,7 +84,13 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect, 
         server.to('global').emit(SOCKET_EVENT_NAME, envelope);
         return;
       case 'USER':
-        // ADMIN 全量可见；个人与主管（已加入下属 user:<id> 房间）按 scope 命中。
+        // CH-66：call.dialing 仅投递给拨号人本人所在房间，绝不广播给 role:ADMIN
+        // 或其他账号，避免一个业务员拨号导致所有在线 PC 都跳转客户详情。
+        if ((envelope as { eventName?: unknown }).eventName === EVENT_NAME.CALL_DIALING) {
+          server.to(`user:${scope.id}`).emit(SOCKET_EVENT_NAME, envelope);
+          return;
+        }
+        // 其余 USER 事件保持 ADMIN 全量可见；个人与主管按 scope 命中。
         server.to(`user:${scope.id}`).to('role:ADMIN').emit(SOCKET_EVENT_NAME, envelope);
         return;
       case 'DEPT':

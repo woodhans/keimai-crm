@@ -1,7 +1,7 @@
 /** CH-30：401 自动跳登录页的判定逻辑单测（纯函数，无 DOM 依赖）。 */
 
 import { describe, expect, it } from 'vitest';
-import { shouldRedirectToLogin } from './client';
+import { accessTokenExpiryMs, shouldRedirectToLogin } from './client';
 
 describe('shouldRedirectToLogin — 401 跳转判定', () => {
   it('普通业务接口 401 且当前不在登录页 → 跳转', () => {
@@ -28,5 +28,14 @@ describe('shouldRedirectToLogin — 401 跳转判定', () => {
     expect(shouldRedirectToLogin()).toBe(true);
     expect(shouldRedirectToLogin(undefined, '')).toBe(true);
     expect(shouldRedirectToLogin('/customers')).toBe(true);
+  });
+});
+
+describe('CH-67 accessTokenExpiryMs', () => {
+  it('解析 JWT exp 并换算毫秒，损坏 token 返回 0', () => {
+    const payload = Buffer.from(JSON.stringify({ exp: 1_800_000_000 })).toString('base64url');
+    expect(accessTokenExpiryMs(`h.${payload}.s`)).toBe(1_800_000_000_000);
+    expect(accessTokenExpiryMs('bad-token')).toBe(0);
+    expect(accessTokenExpiryMs(null)).toBe(0);
   });
 });

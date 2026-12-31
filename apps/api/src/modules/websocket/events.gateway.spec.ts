@@ -136,10 +136,16 @@ describe('EventsGateway 定向扇出', () => {
   });
 
   it('USER 事件只向目标用户房间与 ADMIN 房间投递', () => {
-    const envelope = { eventName: 'call.dialing', scope: { type: 'USER', id: 4 } };
+    const envelope = { eventName: 'customer.claimed', scope: { type: 'USER', id: 4 } };
     gateway.fanout(JSON.stringify(envelope));
     expect(server.to.mock.calls.map((c) => c[0]).sort()).toEqual(['role:ADMIN', 'user:4'].sort());
     expect(server.rooms.get('user:5')).toBeUndefined();
+  });
+
+  it('CH-66 call.dialing 只投给拨号人本人房间，ADMIN 与其他账号均不接收', () => {
+    const envelope = { eventName: 'call.dialing', scope: { type: 'USER', id: 4 } };
+    gateway.fanout(JSON.stringify(envelope));
+    expect(server.to.mock.calls.map((c) => c[0])).toEqual(['user:4']);
   });
 
   it('DEPT 事件只向目标部门房间与 ADMIN 房间投递', () => {
