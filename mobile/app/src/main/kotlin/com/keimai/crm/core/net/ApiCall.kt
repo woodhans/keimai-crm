@@ -20,6 +20,10 @@ var unauthorizedRecovery: (suspend () -> Boolean)? = null
 suspend fun <T : Any> callApi(block: suspend () -> ApiEnvelope<T>): ApiResult<T> =
     callApi(block, allowRecovery = true)
 
+/** CH-69：登录接口禁用 40101 令牌恢复（密码错误不是令牌过期，不能触发刷新/静默重登）。 */
+suspend fun <T : Any> callApiNoRecovery(block: suspend () -> ApiEnvelope<T>): ApiResult<T> =
+    callApi(block, allowRecovery = false)
+
 private suspend fun <T : Any> callApi(
     block: suspend () -> ApiEnvelope<T>,
     allowRecovery: Boolean,

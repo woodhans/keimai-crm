@@ -102,8 +102,22 @@ class LoginViewModel @Inject constructor(
                     }
                     _state.update { it.copy(loading = false) }
                 }
-                is ApiResult.BizError -> _state.update {
-                    it.copy(loading = false, error = ErrorCodes.describe(result.code, result.message))
+                is ApiResult.BizError -> {
+                    // CH-69：登录 40101 表示账号/口令不匹配，清除可能过期的记住密码并给出准确提示。
+                    if (result.code == ErrorCodes.UNAUTHORIZED) {
+                        store.clearRememberedCredentials()
+                    }
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            password = if (result.code == ErrorCodes.UNAUTHORIZED) "" else it.password,
+                            error = if (result.code == ErrorCodes.UNAUTHORIZED) {
+                                "账号或密码错误，请重新输入密码（已清除记住的旧密码）"
+                            } else {
+                                ErrorCodes.describe(result.code, result.message)
+                            },
+                        )
+                    }
                 }
 
                 is ApiResult.NetworkError -> _state.update {

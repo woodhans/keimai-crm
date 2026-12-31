@@ -7,6 +7,7 @@ import com.keimai.crm.core.net.ProfileDto
 import com.keimai.crm.core.net.SessionRefresher
 import com.keimai.crm.core.net.TokenStore
 import com.keimai.crm.core.net.callApi
+import com.keimai.crm.core.net.callApiNoRecovery
 import com.keimai.crm.core.net.callApiNullable
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -20,7 +21,7 @@ class AuthRepository @Inject constructor(
 
     /** 登录成功后立即拉取一次性签名 nonce（服务端要求登录后下发、刷新时轮换）。 */
     suspend fun login(account: String, password: String): ApiResult<Unit> {
-        val result = callApi { api.login(LoginRequest(account.trim(), password)) }
+        val result = callApiNoRecovery { api.login(LoginRequest(account.trim(), password)) }
         return when (result) {
             is ApiResult.Success -> {
                 // ★ CH-32：会话落盘与 nonce 拉取都不得阻断登录主链路。
