@@ -3,7 +3,7 @@
  * 刷新入口唯一：useWsEvent（事件驱动），无任何周期轮询。
  */
 
-import { useCallback, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useMemo, useState, type MouseEvent, type ReactElement } from 'react';
 import {
   Button,
   Card,
@@ -37,6 +37,7 @@ import {
   listIndustries,
   listCustomersPaged,
   recycleCustomer,
+  updateCustomerStatus,
   type CustomerDetail,
   type CustomerListItem,
   type TrajectoryItem,
@@ -47,6 +48,7 @@ import {
   STATUS_META,
   statusTag,
 } from '../../components/CustomerDetailDrawer';
+import { CustomerStatusContextMenu, type StatusMenuTarget } from '../../components/CustomerStatusContextMenu';
 import { listUsers, type UserItem } from '../../api/users';
 import { useWsEvent } from '../../hooks/useWsEvent';
 import { readAutoJump, setAutoJump } from '../../hooks/callDialingBus';
@@ -69,6 +71,8 @@ export function CustomersPage(): ReactElement {
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
   /** CH-71：按归属业务员筛选（仅 ADMIN / SUPERVISOR 可见）。 */
   const [ownerFilter, setOwnerFilter] = useState<number | undefined>(undefined);
+  /** CH-73：右键状态标记菜单目标行。 */
+  const [statusMenu, setStatusMenu] = useState<StatusMenuTarget | null>(null);
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
   const [detailOpen, setDetailOpen] = useState<boolean>(false);
   const [trajectory, setTrajectory] = useState<readonly TrajectoryItem[]>([]);
@@ -154,6 +158,17 @@ export function CustomersPage(): ReactElement {
 
   function reportError(error: unknown, fallback: string): void {
     message.error(error instanceof BizError ? error.message : fallback);
+  }
+
+  async function handleStatusSelect(customerId: number, status: string): Promise<void> {
+    setStatusMenu(null);
+    try {
+      await updateCustomerStatus(customerId, status);
+      message.success(`已标记为「${STATUS_META.get(status)?.label ?? status}」`);
+      refresh();
+    } catch (error: unknown) {
+      reportError(error, '标记状态失败');
+    }
   }
 
   async function handleImportFile(file: File): Promise<void> {
@@ -247,7 +262,18 @@ export function CustomersPage(): ReactElement {
 
   const columns: ColumnsType<CustomerListItem> = [
     { title: 'ID', dataIndex: 'id', key: 'id', width: 80 },
-    { title: '客户姓名', dataIndex: 'name', key: 'name' },
+    {
+      title: '客户姓名',
+      dataIndex: 'name',
+      key: 'name',
+      // CH-73：客户姓名列按状态着色，并展示「姓名(状态名)」
+      onCell: (row: CustomerListItem) => ({
+        style: { background: STATUS_META.get(row.status)?.bg ?? 'transparent' },
+      }),
+      render: (value: string, row: CustomerListItem) => (
+        <Text strong>{`${value}(${STATUS_META.get(row.status)?.label ?? row.status})`}</Text>
+      ),
+    },
     {
       title: '手机号',
       dataIndex: 'phoneMask',
@@ -503,6 +529,18 @@ export function CustomersPage(): ReactElement {
         <Table<CustomerListItem>
           className="km-row-hover"
           rowKey="id"
+          onRow={(row: CustomerListItem) => ({
+            onContextMenu: (event: MouseEvent<HTMLElement>): void => {
+              event.preventDefault();
+              event.stopPropagation();
+              setStatusMenu({
+                id: row.id,
+                name: row.name,
+                x: event.clientX,
+                y: event.clientY,
+              });
+            },
+          })}
           columns={columns}
           dataSource={[...rows]}
           loading={query.isLoading}
@@ -583,6 +621,13 @@ export function CustomersPage(): ReactElement {
         </Space>
       </Modal>
       </Space>
+      <CustomerStatusContextMenu
+        target={statusMenu}
+        onClose={(): void => setStatusMenu(null)}
+        onSelect={(customerId, status): void => {
+          void handleStatusSelect(customerId, status);
+        }}
+      />
     </>
   );
 }

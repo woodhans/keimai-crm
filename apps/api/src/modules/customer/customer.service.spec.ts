@@ -587,3 +587,16 @@ describe('CH-71 客户归属路径与业务员筛选权限守卫', () => {
       .rejects.toMatchObject({ code: 40302 });
   });
 });
+
+describe('CH-73 标记客户业务状态', () => {
+  it('更新 status 并写审计，客户不存在返回 40401', async () => {
+    const { service, customers, updateCalls, logs } = makeService({});
+    customers.findOne = vi.fn().mockResolvedValue({ id: 12 });
+    await service.updateStatus(12, 'CONFIRMED', 4);
+    expect(updateCalls).toContainEqual({ id: 12, value: { status: 'CONFIRMED' } });
+    expect(logs.save).toHaveBeenCalledTimes(1);
+
+    customers.findOne = vi.fn().mockResolvedValue(null);
+    await expect(service.updateStatus(999, 'PASSED', 4)).rejects.toMatchObject({ code: 40401 });
+  });
+});

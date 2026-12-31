@@ -17,29 +17,31 @@ const { Text } = Typography;
 export interface StatusMeta {
   readonly label: string;
   readonly color: string;
+  /** CH-73：客户姓名列的浅色背景（八态各一色）。 */
+  readonly bg: string;
 }
 
 /** customer.status 中文与标签配色（取值来自基线 DDL 注释）。 */
 export const STATUS_META: ReadonlyMap<string, StatusMeta> = new Map([
-  ['PENDING', { label: '待分配', color: 'default' }],
-  ['ASSIGNED', { label: '已分配', color: 'blue' }],
-  ['CONFIRMED', { label: '已确认', color: 'cyan' }],
-  ['VERIFING', { label: '核验中', color: 'processing' }],
-  ['PASSED', { label: '已通过', color: 'green' }],
-  ['REJECTED', { label: '已拒绝', color: 'red' }],
-  ['TIMEOUT', { label: '已超时', color: 'orange' }],
-  ['INVALID', { label: '已失效', color: 'volcano' }],
+  ['PENDING', { label: '待分配', color: 'default', bg: '#F0F0F0' }],
+  ['ASSIGNED', { label: '已分配', color: 'blue', bg: '#E6F4FF' }],
+  ['CONFIRMED', { label: '已确认', color: 'cyan', bg: '#E6FFFB' }],
+  ['VERIFING', { label: '核验中', color: 'processing', bg: '#F9F0FF' }],
+  ['PASSED', { label: '已通过', color: 'green', bg: '#F6FFED' }],
+  ['REJECTED', { label: '已拒绝', color: 'red', bg: '#FFF1F0' }],
+  ['TIMEOUT', { label: '已超时', color: 'orange', bg: '#FFF7E6' }],
+  ['INVALID', { label: '已失效', color: 'volcano', bg: '#FFF0F6' }],
 ]);
 
 /** customer.pool_status 中文（列表已隐藏该列，仅详情展示）。 */
 export const POOL_STATUS_META: ReadonlyMap<string, StatusMeta> = new Map([
-  ['PENDING', { label: '从未分配', color: 'default' }],
-  ['POOL', { label: '在公共池', color: 'orange' }],
-  ['RETURNED', { label: '已回流', color: 'gold' }],
-  ['ASSIGNED', { label: '已分配', color: 'blue' }],
-  ['MANUAL', { label: '人工干预', color: 'purple' }],
-  ['ARCHIVED', { label: '已归档', color: 'default' }],
-  ['FROZEN', { label: '已冻结', color: 'volcano' }],
+  ['PENDING', { label: '从未分配', color: 'default', bg: '#F0F0F0' }],
+  ['POOL', { label: '在公共池', color: 'orange', bg: '#FFF7E6' }],
+  ['RETURNED', { label: '已回流', color: 'gold', bg: '#FFFBEB' }],
+  ['ASSIGNED', { label: '已分配', color: 'blue', bg: '#E6F4FF' }],
+  ['MANUAL', { label: '人工干预', color: 'purple', bg: '#F9F0FF' }],
+  ['ARCHIVED', { label: '已归档', color: 'default', bg: '#F5F5F5' }],
+  ['FROZEN', { label: '已冻结', color: 'volcano', bg: '#FFF1F0' }],
 ]);
 
 export function statusTag(

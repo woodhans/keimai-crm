@@ -14,6 +14,12 @@ export class UpdatePhonesDto {
   public morePhones?: string;
 }
 
+/** CH-73：标记客户业务状态（右键菜单八态）。 */
+export class UpdateStatusDto {
+  @IsIn(['PENDING', 'ASSIGNED', 'CONFIRMED', 'VERIFING', 'PASSED', 'REJECTED', 'TIMEOUT', 'INVALID'])
+  public status!: string;
+}
+
 /** CH-59：客户详情备注编辑（所有已登录角色可改，不设字数上限）。 */
 export class UpdateRemarkDto {
   @IsString()

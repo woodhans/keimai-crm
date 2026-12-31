@@ -146,6 +146,14 @@ export function updateCustomerPhones(
   return apiPost<UpdatePhonesResponse>(`/customers/${id}/phones`, body);
 }
 
+/** CH-73：右键标记客户业务状态。 */
+export function updateCustomerStatus(
+  id: number,
+  status: string,
+): Promise<{ readonly customerId: number; readonly status: string }> {
+  return apiPost(`/customers/${id}/status`, { status });
+}
+
 /** CH-57：编辑客户详情备注（公共池 / 客户资料详情共用）。 */
 export function updateCustomerRemark(
   id: number,

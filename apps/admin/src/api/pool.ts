@@ -19,6 +19,8 @@ export interface PoolItem {
   readonly registeredAddress: string | null;
   readonly industry: string | null;
   readonly poolStatus: string;
+  /** CH-73：业务状态（八态）。 */
+  readonly status: string;
   readonly poolReturnSeq: number;
   readonly latestSystemTagContent: string | null;
   readonly latestSystemTagAt: string | null;

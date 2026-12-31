@@ -12,7 +12,7 @@ import { RequireRoles } from '../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../common/guards/roles.guard';
 import type { ScopedRequest } from '../../common/interceptors/data-scope.interceptor';
 import { CustomerService } from './customer.service';
-import { UpdatePhonesDto, UpdateRemarkDto, type CustomerListQuery } from './customer.dto';
+import { UpdatePhonesDto, UpdateRemarkDto, UpdateStatusDto, type CustomerListQuery } from './customer.dto';
 
 @Controller('customers')
 export class CustomerController {
@@ -51,6 +51,17 @@ export class CustomerController {
   }
 
   /** V2.2：管理员修改有效手机号 / 更多电话（多号「;」分隔）。 */
+  /** CH-73：右键标记客户业务状态（八态）。 */
+  @Post(':id/status')
+  @RequireRoles(ROLE.SALES, ROLE.SUPERVISOR, ROLE.ADMIN)
+  public updateStatus(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: UpdateStatusDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<unknown> {
+    return this.customers.updateStatus(id, body.status, user.id);
+  }
+
   /** CH-57：编辑客户详情备注（公共池 / 客户资料详情共用）。 */
   @Post(':id/remark')
   @RequireRoles(ROLE.SALES, ROLE.SUPERVISOR, ROLE.ADMIN)

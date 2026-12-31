@@ -431,6 +431,19 @@ export class CustomerService {
     return { items, total, page, pageSize };
   }
 
+  /** CH-73：标记客户业务状态（八态，记审计；不联动 pool_status / 归属）。 */
+  public async updateStatus(
+    id: number,
+    status: string,
+    operatorId: number,
+  ): Promise<{ readonly customerId: number; readonly status: string }> {
+    const row = await this.customers.findOne({ where: { id }, select: { id: true } });
+    if (row === null) throw new BizException(ERROR_CODE.NOT_FOUND);
+    await this.customers.update(id, { status });
+    await this.audit(operatorId, 'CUSTOMER_STATUS_UPDATED', id, { customerId: id, status });
+    return { customerId: id, status };
+  }
+
   /** CH-57：编辑客户详情备注（不含敏感字段，改动记审计）。 */
   public async updateRemark(
     id: number,

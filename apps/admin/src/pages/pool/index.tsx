@@ -3,7 +3,7 @@
  * 刷新唯一入口 useWsEvent（事件驱动，零周期轮询）。
  */
 
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactElement } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button, Card, Drawer, Input, List, Select, Space, Table, Tag, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -14,12 +14,14 @@ import {
   listIndustries,
   getCustomer,
   getTrajectory,
+  updateCustomerStatus,
   type CustomerDetail,
   type TrajectoryItem,
 } from '../../api/customer';
 import { listPoolItemsPaged, type PoolItem } from '../../api/pool';
 import { BizError } from '../../api/client';
-import { CustomerDetailDrawer } from '../../components/CustomerDetailDrawer';
+import { CustomerDetailDrawer, STATUS_META } from '../../components/CustomerDetailDrawer';
+import { CustomerStatusContextMenu, type StatusMenuTarget } from '../../components/CustomerStatusContextMenu';
 import { useWsEvent } from '../../hooks/useWsEvent';
 import {
   clearPoolViewState,
@@ -57,6 +59,8 @@ export function PoolPage(): ReactElement {
   const [addressFilter, setAddressFilter] = useState<string>(initialView.addressFilter);
   const [industryFilter, setIndustryFilter] = useState<string>(initialView.industryFilter);
   const [searchParams, setSearchParams] = useSearchParams();
+  /** CH-73：右键状态标记菜单目标行。 */
+  const [statusMenu, setStatusMenu] = useState<StatusMenuTarget | null>(null);
 
   useEffect(() => {
     savePoolViewState({ page, pageSize, nameFilter, addressFilter, industryFilter });
@@ -90,6 +94,18 @@ export function PoolPage(): ReactElement {
 
   function reportError(error: unknown, fallback: string): void {
     message.error(error instanceof BizError ? error.message : fallback);
+  }
+
+  async function handleStatusSelect(customerId: number, status: string): Promise<void> {
+    setStatusMenu(null);
+    try {
+      await updateCustomerStatus(customerId, status);
+      message.success(`已标记为「${STATUS_META.get(status)?.label ?? status}」`);
+      void queryClient.invalidateQueries({ queryKey: ['pool'] });
+      void queryClient.invalidateQueries({ queryKey: ['customers'] });
+    } catch (error: unknown) {
+      reportError(error, '标记状态失败');
+    }
   }
 
   async function doClaim(row: PoolItem): Promise<void> {
@@ -138,7 +154,18 @@ export function PoolPage(): ReactElement {
 
   const columns: ColumnsType<PoolItem> = [
     { title: 'ID', dataIndex: 'id', key: 'id', width: 80 },
-    { title: '姓名', dataIndex: 'name', key: 'name' },
+    {
+      title: '姓名',
+      dataIndex: 'name',
+      key: 'name',
+      // CH-73：客户姓名列按状态着色，并展示「姓名(状态名)」
+      onCell: (row: PoolItem) => ({
+        style: { background: STATUS_META.get(row.status)?.bg ?? 'transparent' },
+      }),
+      render: (value: string, row: PoolItem) => (
+        <Text strong>{`${value}(${STATUS_META.get(row.status)?.label ?? row.status})`}</Text>
+      ),
+    },
     {
       title: '手机号',
       dataIndex: 'phoneMask',
@@ -284,6 +311,18 @@ export function PoolPage(): ReactElement {
         <Table<PoolItem>
           className="km-row-hover"
           rowKey="id"
+          onRow={(row: PoolItem) => ({
+            onContextMenu: (event: MouseEvent<HTMLElement>): void => {
+              event.preventDefault();
+              event.stopPropagation();
+              setStatusMenu({
+                id: row.id,
+                name: row.name,
+                x: event.clientX,
+                y: event.clientY,
+              });
+            },
+          })}
           columns={columns}
           dataSource={[...rows]}
           loading={query.isLoading}
@@ -326,6 +365,13 @@ export function PoolPage(): ReactElement {
           )}
         />
       </Drawer>
+      <CustomerStatusContextMenu
+        target={statusMenu}
+        onClose={(): void => setStatusMenu(null)}
+        onSelect={(customerId, status): void => {
+          void handleStatusSelect(customerId, status);
+        }}
+      />
     </Space>
   );
 }
