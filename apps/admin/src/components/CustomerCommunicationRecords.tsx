@@ -4,9 +4,10 @@
  */
 
 import { Empty, List, Space, Tag, Typography } from 'antd';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { listCalls } from '../api/calls';
+import { CallNoteEditor } from './CallNoteEditor';
 import { RecordingPlayerButton } from './RecordingPlayerButton';
 
 const { Text } = Typography;
@@ -18,10 +19,15 @@ interface CustomerCommunicationRecordsProps {
 export function CustomerCommunicationRecords({
   customerId,
 }: CustomerCommunicationRecordsProps): ReactElement {
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ['customer-calls', customerId],
     queryFn: () => listCalls({ customerId }, 100),
   });
+  const refresh = (): void => {
+    void queryClient.invalidateQueries({ queryKey: ['customer-calls', customerId] });
+    void queryClient.invalidateQueries({ queryKey: ['calls'] });
+  };
   const items = query.data ?? [];
 
   if (items.length === 0) {
@@ -51,6 +57,7 @@ export function CustomerCommunicationRecords({
               )}
             </Space>
             {row.note && <Text type="secondary">备注：{row.note}</Text>}
+            <CallNoteEditor callSessionId={row.id} note={row.note} onSaved={refresh} />
           </Space>
         </List.Item>
       )}

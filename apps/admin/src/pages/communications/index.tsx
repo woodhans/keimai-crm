@@ -38,6 +38,7 @@ import { createFollowUp, listFollowUpsPaged, type FollowUpItem } from '../../api
 import { listDictionary, type TagAttachment, type TagDictionaryItem } from '../../api/tag';
 import { listUsers } from '../../api/users';
 import { BizError } from '../../api/client';
+import { CallNoteEditor } from '../../components/CallNoteEditor';
 import { RecordingPlayerButton } from '../../components/RecordingPlayerButton';
 import { useWsEvent } from '../../hooks/useWsEvent';
 import { useAuthStore } from '../../stores/auth';
@@ -60,7 +61,7 @@ interface FollowUpFormValues {
   isSupplemented: boolean;
 }
 
-const callColumns: ColumnsType<CallSessionItem> = [
+const buildCallColumns = (onNoteSaved: () => void): ColumnsType<CallSessionItem> => [
   { title: 'ID', dataIndex: 'id', key: 'id', width: 80 },
   {
     title: '业务员',
@@ -132,6 +133,14 @@ const callColumns: ColumnsType<CallSessionItem> = [
         <Text type="secondary">—</Text>
       ),
   },
+  {
+    title: '操作',
+    key: 'actions',
+    width: 110,
+    render: (_value: unknown, row: CallSessionItem) => (
+      <CallNoteEditor callSessionId={row.id} note={row.note} onSaved={onNoteSaved} />
+    ),
+  },
 ];
 
 const followUpColumns: ColumnsType<FollowUpItem> = [
@@ -184,6 +193,14 @@ export function CommunicationsPage(): ReactElement {
       ...(range ?? {}),
     };
   }, [timeRange, salesId]);
+
+  const callColumns = useMemo(
+    () =>
+      buildCallColumns(() => {
+        void queryClient.invalidateQueries({ queryKey: ['calls'] });
+      }),
+    [queryClient],
+  );
 
   const callsQuery = useQuery({
     queryKey: ['calls', callFilter],
